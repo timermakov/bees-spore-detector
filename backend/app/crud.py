@@ -44,6 +44,10 @@ def upsert_probe_result(
     n_measurements: int,
     p_value: float | None,
     method: str,
+    percentile_rule: str | None = None,
+    std_titer_before_filter: float | None = None,
+    std_delta_ratio: float | None = None,
+    outlier_summary: str | None = None,
 ) -> models.ProbeResult:
     existing = (
         db.query(models.ProbeResult).filter(models.ProbeResult.probe_id == probe_id).first()
@@ -54,6 +58,10 @@ def upsert_probe_result(
         existing.n_measurements = n_measurements
         existing.p_value = p_value
         existing.method = method
+        existing.percentile_rule = percentile_rule
+        existing.std_titer_before_filter = std_titer_before_filter
+        existing.std_delta_ratio = std_delta_ratio
+        existing.outlier_summary = outlier_summary
         db.commit()
         db.refresh(existing)
         return existing
@@ -65,6 +73,10 @@ def upsert_probe_result(
         n_measurements=n_measurements,
         p_value=p_value,
         method=method,
+        percentile_rule=percentile_rule,
+        std_titer_before_filter=std_titer_before_filter,
+        std_delta_ratio=std_delta_ratio,
+        outlier_summary=outlier_summary,
     )
     db.add(created)
     db.commit()

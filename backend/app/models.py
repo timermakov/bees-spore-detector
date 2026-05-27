@@ -63,6 +63,16 @@ class Species(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     probes: Mapped[list["Probe"]] = relationship(back_populates="species")
+    aliases: Mapped[list["SpeciesAlias"]] = relationship(
+        back_populates="species",
+        cascade="all, delete-orphan",
+    )
+    model_weights: Mapped[list["ModelWeight"]] = relationship(
+        back_populates="species",
+    )
+    import_type_mappings: Mapped[list["ImportTypeMapping"]] = relationship(
+        back_populates="species",
+    )
 
 
 class Probe(Base):
@@ -73,6 +83,8 @@ class Probe(Base):
     species_id: Mapped[int] = mapped_column(ForeignKey("species.id", ondelete="RESTRICT"), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     treatment_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    short_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    is_control: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
@@ -86,6 +98,14 @@ class Probe(Base):
         back_populates="probe",
         cascade="all, delete-orphan",
         uselist=False,
+    )
+    sample_analyses: Mapped[list["SampleAnalysis"]] = relationship(
+        back_populates="probe",
+        cascade="all, delete-orphan",
+    )
+    exclusions: Mapped[list["ProbeExclusion"]] = relationship(
+        back_populates="probe",
+        cascade="all, delete-orphan",
     )
 
     __table_args__ = (UniqueConstraint("project_id", "name", name="uq_probe_project_name"),)
@@ -105,6 +125,14 @@ class Sample(Base):
         back_populates="sample",
         cascade="all, delete-orphan",
     )
+    analyses: Mapped[list["SampleAnalysis"]] = relationship(
+        back_populates="sample",
+        cascade="all, delete-orphan",
+    )
+    exclusions: Mapped[list["ProbeExclusion"]] = relationship(
+        back_populates="sample",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (UniqueConstraint("probe_id", "replicate_label", name="uq_sample_probe_label"),)
 
@@ -116,7 +144,7 @@ class MicroImage(Base):
     sample_id: Mapped[int] = mapped_column(ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_path: Mapped[str] = mapped_column(Text, nullable=False)
-    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     sample: Mapped["Sample"] = relationship(back_populates="images")
 
@@ -131,8 +159,12 @@ class ProbeResult(Base):
     n_measurements: Mapped[int] = mapped_column(Integer, nullable=False)
     p_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     method: Mapped[str] = mapped_column(String(100), nullable=False)
+    percentile_rule: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    std_titer_before_filter: Mapped[float | None] = mapped_column(Float, nullable=True)
+    std_delta_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outlier_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+        DateTime, default=_utcnow, onupdate=_utcnow
     )
 
     probe: Mapped["Probe"] = relationship(back_populates="result")
@@ -145,9 +177,99 @@ class ModelWeight(Base):
     project_id: Mapped[int | None] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
     )
+    species_id: Mapped[int | None] = mapped_column(
+        ForeignKey("species.id", ondelete="SET NULL"), nullable=True
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    group_slug: Mapped[str | None] = mapped_column(String(120), nullable=True)
     path: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     project: Mapped["Project | None"] = relationship(back_populates="model_weights")
+    species: Mapped["Species | None"] = relationship(back_populates="model_weights")
+
+
+class SpeciesAlias(Base):
+    __tablename__ = "species_aliases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    species_id: Mapped[int] = mapped_column(ForeignKey("species.id", ondelete="CASCADE"), nullable=False)
+    alias: Mapped[str] = mapped_column(String(255), nullable=False)
+    normalized_alias: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    is_common_abbreviation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    species: Mapped["Species"] = relationship(back_populates="aliases")
+
+    __table_args__ = (UniqueConstraint("species_id", "normalized_alias", name="uq_species_alias_norm"),)
+
+
+class ImportBatch(Base):
+    __tablename__ = "import_batches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    archive_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    extracted_path: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="previewed")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    project: Mapped["Project"] = relationship()
+    type_mappings: Mapped[list["ImportTypeMapping"]] = relationship(
+        back_populates="batch",
+        cascade="all, delete-orphan",
+    )
+
+
+class ImportTypeMapping(Base):
+    __tablename__ = "import_type_mappings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batches.id", ondelete="CASCADE"), nullable=False)
+    type_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    species_id: Mapped[int | None] = mapped_column(ForeignKey("species.id", ondelete="SET NULL"), nullable=True)
+    short_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    suggested_latin_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    control_probe_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    batch: Mapped["ImportBatch"] = relationship(back_populates="type_mappings")
+    species: Mapped["Species | None"] = relationship(back_populates="import_type_mappings")
+
+    __table_args__ = (UniqueConstraint("batch_id", "type_name", name="uq_batch_type_name"),)
+
+
+class SampleAnalysis(Base):
+    __tablename__ = "sample_analyses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    probe_id: Mapped[int] = mapped_column(ForeignKey("probes.id", ondelete="CASCADE"), nullable=False)
+    sample_id: Mapped[int] = mapped_column(ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
+    titer: Mapped[float] = mapped_column(Float, nullable=False)
+    n_photos: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_spores: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    method: Mapped[str] = mapped_column(String(100), nullable=False, default="opencv")
+    metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    probe: Mapped["Probe"] = relationship(back_populates="sample_analyses")
+    sample: Mapped["Sample"] = relationship(back_populates="analyses")
+
+    __table_args__ = (UniqueConstraint("probe_id", "sample_id", name="uq_sample_analysis_probe_sample"),)
+
+
+class ProbeExclusion(Base):
+    __tablename__ = "probe_exclusions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    probe_id: Mapped[int] = mapped_column(ForeignKey("probes.id", ondelete="CASCADE"), nullable=False)
+    sample_id: Mapped[int] = mapped_column(ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(50), nullable=False, default="manual")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    probe: Mapped["Probe"] = relationship(back_populates="exclusions")
+    sample: Mapped["Sample"] = relationship(back_populates="exclusions")
+
+    __table_args__ = (UniqueConstraint("probe_id", "sample_id", name="uq_probe_exclusion_sample"),)

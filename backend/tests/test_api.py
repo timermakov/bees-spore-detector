@@ -1,4 +1,8 @@
+import io
+import zipfile
 from io import BytesIO
+
+from PIL import Image
 
 
 def _create_user(client):
@@ -31,6 +35,21 @@ def _create_probe(client, project_id: int, species_id: int):
 
 def _create_sample(client, probe_id: int):
     return client.post("/samples", json={"probe_id": probe_id, "replicate_label": "1"})
+
+
+def _make_demo_archive() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("Type_A/Control/Sample_1/a.jpg", b"fake")
+        zf.writestr("Type_A/Probe_1/Sample_1/b.jpg", b"fake")
+    return buffer.getvalue()
+
+
+def _make_jpeg_bytes() -> bytes:
+    buffer = io.BytesIO()
+    image = Image.new("RGB", (32, 32), color="white")
+    image.save(buffer, format="JPEG")
+    return buffer.getvalue()
 
 
 def test_crud_flow(client):
@@ -111,8 +130,48 @@ def test_analyze_endpoint(client):
 
     client.post(
         f"/samples/{sample_id}/images",
-        files=[("files", ("fake.jpg", BytesIO(b"not-image"), "image/jpeg"))],
+        files=[("files", ("fake.jpg", BytesIO(_make_jpeg_bytes()), "image/jpeg"))],
     )
-    analyze = client.post(f"/probes/{probe_id}/analyze?mode=opencv")
+    analyze = client.post(
+        f"/probes/{probe_id}/analyze",
+        json={"mode": "opencv", "percentile_rule": "p90", "excluded_sample_ids": []},
+    )
     assert analyze.status_code == 200
     assert analyze.json()["probe_id"] == probe_id
+    details = client.get(f"/probes/{probe_id}/sample-analytics")
+    assert details.status_code == 200
+    assert details.json()["probe_id"] == probe_id
+
+
+def test_archive_preview_and_apply(client):
+    user_id = _create_user(client).json()["id"]
+    species_id = _create_species(client).json()["id"]
+    project_id = _create_project(client, user_id).json()["id"]
+
+    archive_bytes = _make_demo_archive()
+    preview = client.post(
+        f"/imports/archives?project_id={project_id}",
+        files=[("archive", ("demo.zip", archive_bytes, "application/zip"))],
+    )
+    assert preview.status_code == 200
+    body = preview.json()
+    batch_id = body["batch"]["id"]
+    assert "Type_A" in body["hierarchy_preview"]
+
+    apply_resp = client.post(
+        f"/imports/archives/{batch_id}/apply",
+        json={
+            "mappings": [
+                {
+                    "type_name": "Type_A",
+                    "species_id": species_id,
+                    "short_name": "V. ceranae",
+                    "control_probe_name": "Control",
+                }
+            ]
+        },
+    )
+    assert apply_resp.status_code == 200
+    probes = client.get("/probes")
+    assert probes.status_code == 200
+    assert any(item["name"] == "Control" for item in probes.json())
