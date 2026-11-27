@@ -43,8 +43,6 @@ def _settings(**overrides):
         "padding_ratio": 0.1,
         "montage_columns": 2,
         "microns_per_pixel": None,
-        "canny_threshold1": 40,
-        "canny_threshold2": 120,
         "analysis_square_size": 80,
     }
     values.update(overrides)
@@ -207,11 +205,75 @@ class TestDetectionCrop:
 
         # Assert
         assert measured[0].source == CONTOUR_SOURCE
-        assert measured[0].major_px == pytest.approx(72, abs=8)
-        assert measured[0].minor_px == pytest.approx(32, abs=8)
+        assert measured[0].major_px == pytest.approx(72, abs=2)
+        assert measured[0].minor_px == pytest.approx(32, abs=2)
         assert measured[0].crop is not None
         assert measured[0].crop.shape[0] >= 32
         assert measured[0].crop.shape[1] >= 72
+
+
+class TestMeasurementBias:
+    """Known-size synthetic spores must be measured without systematic bias.
+
+    Supersampled rendering gives antialiased edges; ground truth is the drawn
+    continuous ellipse. The old Canny-stroke path read several pixels too
+    large on such shapes, so these tolerances would fail before the fix.
+    """
+
+    def _render(self, cx, cy, semi_a, semi_b, angle, rim_width, blur):
+        import cv2
+
+        scale = 8
+        canvas = np.full((160 * scale, 160 * scale), 150, dtype=np.uint8)
+        center = (int(round(cx * scale)), int(round(cy * scale)))
+        axes = (int(round(semi_a * scale)), int(round(semi_b * scale)))
+        cv2.ellipse(canvas, center, axes, angle, 0, 360, 70, -1)
+        if rim_width is not None:
+            core = (
+                max(1, int(round((semi_a - rim_width) * scale))),
+                max(1, int(round((semi_b - rim_width) * scale))),
+            )
+            cv2.ellipse(canvas, center, core, angle, 0, 360, 200, -1)
+        image = cv2.resize(canvas, (160, 160), interpolation=cv2.INTER_AREA)
+        image = cv2.GaussianBlur(image, (0, 0), blur)
+        noise = np.random.default_rng(7).normal(0, 3.0, image.shape)
+        image = np.clip(image.astype(np.float64) + noise, 0, 255).astype(np.uint8)
+        return Image.fromarray(image).convert("RGB")
+
+    @pytest.mark.parametrize("rim_width", [None, 2.5])
+    def test_axes_bias_stays_subpixel(self, rim_width):
+        # Arrange: rim_width=None is a solid dark spore, 2.5 a rimmed one
+        import cv2  # noqa: F401 (used inside _render)
+        cases = [(16.0, 0.55, 0.0), (22.0, 0.5, 30.0), (12.0, 0.7, 60.0)]
+        settings = _settings(analysis_square_size=0, confidence=0.7, padding_ratio=0.2)
+
+        # Act
+        errors = []
+        for major, ratio, angle in cases:
+            minor = major * ratio
+            image = self._render(80.0, 80.0, major / 2, minor / 2, angle, rim_width, blur=1.0)
+            turn = math.radians(angle)
+            ex = math.sqrt((major / 2 * math.cos(turn)) ** 2 + (minor / 2 * math.sin(turn)) ** 2)
+            ey = math.sqrt((major / 2 * math.sin(turn)) ** 2 + (minor / 2 * math.cos(turn)) ** 2)
+            detection = Detection(
+                (80 - ex - 2, 80 - ey - 2, 80 + ex + 2, 80 + ey + 2), confidence=0.95
+            )
+            measured = measure_detections(
+                image, [detection], settings, image_path="synthetic.png"
+            )
+            assert measured[0].source == CONTOUR_SOURCE
+            errors.append(
+                (measured[0].major_px - major, measured[0].minor_px - minor)
+            )
+
+        # Assert
+        bias_major = float(np.mean([e[0] for e in errors]))
+        bias_minor = float(np.mean([e[1] for e in errors]))
+        assert bias_major == pytest.approx(0.0, abs=1.0)
+        assert bias_minor == pytest.approx(0.0, abs=1.0)
+        for err_major, err_minor in errors:
+            assert abs(err_major) <= 2.5
+            assert abs(err_minor) <= 2.5
 
 
 class TestReports:
