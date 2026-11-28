@@ -97,6 +97,14 @@ The codebase has been refactored to follow modern Python best practices with a c
 pip install -r requirements.txt
 ```
 
+The PyPI torch wheel for Windows is the CPU build. For GPU detection and
+training (NVIDIA GPU with CUDA 13.2), install the CUDA build on top —
+no file edits needed:
+
+```bash
+pip install -r requirements.txt -r requirements-gpu.txt
+```
+
 ## SAHI Tiling Support
 
 The system includes SAHI (Sliced Aided Hyper Inference) for advanced tiled inference on large images. SAHI provides production-ready sliced inference with automatic detection merging.
