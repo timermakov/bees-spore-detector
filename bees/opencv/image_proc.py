@@ -192,9 +192,9 @@ class EdgeDetector:
         
         if lines is not None:
             edges_copy = edges.copy()
-            for line in lines:
-                x1, y1, x2, y2 = line[0]
-                cv2.line(edges_copy, (x1, y1), (x2, y2), 0, 2)
+            # cv2 may return (N, 1, 4) or, for a single line, (N, 4).
+            for x1, y1, x2, y2 in lines.reshape(-1, 4):
+                cv2.line(edges_copy, (int(x1), int(y1)), (int(x2), int(y2)), 0, 2)
             return edges_copy
         
         return edges

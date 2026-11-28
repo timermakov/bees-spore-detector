@@ -84,7 +84,7 @@ The codebase has been refactored to follow modern Python best practices with a c
 
 ### Prerequisites
 
-- Python 3.8 or higher
+- Python 3.15 or higher
 - OpenCV (cv2)
 - PIL/Pillow
 - NumPy
@@ -95,6 +95,14 @@ The codebase has been refactored to follow modern Python best practices with a c
 
 ```bash
 pip install -r requirements.txt
+```
+
+The PyPI torch wheel for Windows is the CPU build. For GPU detection and
+training (NVIDIA GPU with CUDA 13.2), install the CUDA build on top —
+no file edits needed:
+
+```bash
+pip install -r requirements.txt -r requirements-gpu.txt
 ```
 
 ## SAHI Tiling Support

@@ -1,13 +1,12 @@
-# 1. Сначала указываем, где искать тяжелые бинарники торча
---extra-index-url https://download.pytorch.org/whl/nightly/cu130
-
-# 2. Указываем сами библиотеки с флагом пре-релиза (для текстового файла это делается так)
-torch
+# 1. Torch и детекция. PyPI-колесо под Windows — CPU-сборка.
+#    GPU-вариант (NVIDIA, CUDA 13.2) — отдельным файлом, без правок:
+#    pip install -r requirements.txt -r requirements-gpu.txt
+torch>=2.15
 torchvision
 ultralytics>=8.3.0
 sahi>=0.11.36
 
-# 3. Остальные зависимости
+# 2. Остальные зависимости
 Pillow
 numpy
 scipy
