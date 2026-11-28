@@ -12,6 +12,8 @@ type Probe = {
   species_id: number;
   name: string;
   treatment_type: string;
+  short_name?: string | null;
+  is_control: boolean;
   notes?: string | null;
 };
 type Sample = { id: number; probe_id: number; replicate_label: string };
@@ -24,6 +26,53 @@ type ProbeResult = {
   n_measurements: number;
   p_value: number | null;
   method: string;
+  percentile_rule?: string | null;
+  std_titer_before_filter?: number | null;
+  std_delta_ratio?: number | null;
+  outlier_summary?: string | null;
+};
+type SampleAnalysis = {
+  id: number;
+  probe_id: number;
+  sample_id: number;
+  titer: number;
+  n_photos: number;
+  total_spores: number;
+  method: string;
+};
+type ProbeExclusion = {
+  id: number;
+  probe_id: number;
+  sample_id: number;
+  reason: string;
+  is_active: boolean;
+};
+type ProbeAnalyticsDetail = {
+  probe_id: number;
+  analyses: SampleAnalysis[];
+  exclusions: ProbeExclusion[];
+  iqr_outlier_sample_ids: number[];
+};
+type ImportTypeMapping = {
+  id: number;
+  batch_id: number;
+  type_name: string;
+  species_id?: number | null;
+  short_name?: string | null;
+  control_probe_name?: string | null;
+};
+type ImportBatch = {
+  id: number;
+  project_id: number;
+  archive_name: string;
+  extracted_path: string;
+  status: string;
+  type_mappings: ImportTypeMapping[];
+};
+type ImportPreview = {
+  batch: ImportBatch;
+  hierarchy_preview: Record<string, Record<string, string[]>>;
+  validation_errors: string[];
 };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -47,13 +96,32 @@ export default function App() {
   const [samples, setSamples] = useState<Sample[]>([]);
   const [images, setImages] = useState<ImageRec[]>([]);
   const [results, setResults] = useState<ProbeResult[]>([]);
+  const [analyticsDetail, setAnalyticsDetail] = useState<ProbeAnalyticsDetail | null>(null);
+  const [selectedProbeId, setSelectedProbeId] = useState<number | "">("");
+  const [percentileRule, setPercentileRule] = useState<string>("");
+  const [manuallyExcluded, setManuallyExcluded] = useState<Set<number>>(new Set());
   const [uploadSampleId, setUploadSampleId] = useState<number | "">("");
   const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
 
-  const [newUser, setNewUser] = useState({ email: "demo@bees.local", full_name: "Demo Researcher" });
+  const [archiveProjectId, setArchiveProjectId] = useState<number | "">("");
+  const [archiveFile, setArchiveFile] = useState<File | null>(null);
+  const [archivePreview, setArchivePreview] = useState<ImportPreview | null>(null);
+  const [mappingByType, setMappingByType] = useState<
+    Record<string, { species_id: number | ""; short_name: string; control_probe_name: string }>
+  >({});
+
+  const [newUser, setNewUser] = useState({ email: "", full_name: "" });
   const [newSpecies, setNewSpecies] = useState({ name: "", latin_name: "" });
   const [newProject, setNewProject] = useState({ user_id: "", name: "", description: "" });
-  const [newProbe, setNewProbe] = useState({ project_id: "", species_id: "", name: "", treatment_type: "control", notes: "" });
+  const [newProbe, setNewProbe] = useState({
+    project_id: "",
+    species_id: "",
+    name: "",
+    treatment_type: "control",
+    short_name: "",
+    is_control: false,
+    notes: ""
+  });
   const [newSample, setNewSample] = useState({ probe_id: "", replicate_label: "1" });
 
   const refreshAll = async () => {
@@ -87,18 +155,28 @@ export default function App() {
 
   const speciesMap = useMemo(() => new Map(species.map((s) => [s.id, s.name])), [species]);
   const probeMap = useMemo(() => new Map(probes.map((p) => [p.id, p])), [probes]);
+  const resultMap = useMemo(() => new Map(results.map((r) => [r.probe_id, r])), [results]);
 
   const submitUser = async (event: FormEvent) => {
     event.preventDefault();
-    await api<User>("/users", { method: "POST", body: JSON.stringify(newUser) });
-    await refreshAll();
+    try {
+      await api<User>("/users", { method: "POST", body: JSON.stringify(newUser) });
+      setNewUser({ email: "", full_name: "" });
+      await refreshAll();
+    } catch (error) {
+      setStatus((error as Error).message);
+    }
   };
 
   const submitSpecies = async (event: FormEvent) => {
     event.preventDefault();
-    await api<Species>("/species", { method: "POST", body: JSON.stringify(newSpecies) });
-    setNewSpecies({ name: "", latin_name: "" });
-    await refreshAll();
+    try {
+      await api<Species>("/species", { method: "POST", body: JSON.stringify(newSpecies) });
+      setNewSpecies({ name: "", latin_name: "" });
+      await refreshAll();
+    } catch (error) {
+      setStatus((error as Error).message);
+    }
   };
 
   const submitProject = async (event: FormEvent) => {
@@ -121,7 +199,15 @@ export default function App() {
         species_id: Number(newProbe.species_id)
       })
     });
-    setNewProbe({ project_id: "", species_id: "", name: "", treatment_type: "control", notes: "" });
+    setNewProbe({
+      project_id: "",
+      species_id: "",
+      name: "",
+      treatment_type: "control",
+      short_name: "",
+      is_control: false,
+      notes: ""
+    });
     await refreshAll();
   };
 
@@ -137,20 +223,63 @@ export default function App() {
 
   const uploadImages = async (event: FormEvent) => {
     event.preventDefault();
-    if (!uploadSampleId || !uploadFiles || uploadFiles.length === 0) {
-      return;
-    }
+    if (!uploadSampleId || !uploadFiles || uploadFiles.length === 0) return;
     const data = new FormData();
     Array.from(uploadFiles).forEach((file) => data.append("files", file));
-    const response = await fetch(`${API_BASE}/samples/${uploadSampleId}/images`, {
-      method: "POST",
-      body: data
-    });
-    if (!response.ok) {
-      throw new Error(await response.text());
-    }
+    const response = await fetch(`${API_BASE}/samples/${uploadSampleId}/images`, { method: "POST", body: data });
+    if (!response.ok) throw new Error(await response.text());
     setUploadFiles(null);
     await refreshAll();
+  };
+
+  const uploadArchivePreview = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!archiveProjectId) {
+      setStatus("Select project before ZIP preview");
+      return;
+    }
+    if (!archiveFile) {
+      setStatus("Select ZIP archive before preview");
+      return;
+    }
+    try {
+      setStatus("Uploading archive...");
+      const data = new FormData();
+      data.append("archive", archiveFile);
+      const response = await fetch(`${API_BASE}/imports/archives?project_id=${archiveProjectId}`, {
+        method: "POST",
+        body: data
+      });
+      if (!response.ok) throw new Error(await response.text());
+      const preview = (await response.json()) as ImportPreview;
+      setArchivePreview(preview);
+      const nextMap: Record<string, { species_id: number | ""; short_name: string; control_probe_name: string }> = {};
+      Object.entries(preview.hierarchy_preview).forEach(([typeName, probesByType]) => {
+        const probeNames = Object.keys(probesByType);
+        const autoControl = probeNames.find((item) => item.toLowerCase().includes("control")) || "";
+        nextMap[typeName] = { species_id: "", short_name: typeName, control_probe_name: autoControl };
+      });
+      setMappingByType(nextMap);
+      setStatus(`Preview ready: ${Object.keys(preview.hierarchy_preview).length} type folders`);
+    } catch (error) {
+      setStatus((error as Error).message);
+    }
+  };
+
+  const applyArchiveImport = async () => {
+    if (!archivePreview) return;
+    const mappings = Object.entries(mappingByType).map(([type_name, row]) => ({
+      type_name,
+      species_id: Number(row.species_id),
+      short_name: row.short_name,
+      control_probe_name: row.control_probe_name || null
+    }));
+    await api(`/imports/archives/${archivePreview.batch.id}/apply`, {
+      method: "POST",
+      body: JSON.stringify({ mappings })
+    });
+    await refreshAll();
+    setStatus("Archive import applied");
   };
 
   const remove = async (path: string) => {
@@ -158,27 +287,136 @@ export default function App() {
     await refreshAll();
   };
 
-  const editProbe = async (probe: Probe) => {
-    const newName = prompt("Новое название пробы", probe.name);
-    if (!newName) return;
-    const newTreatment = prompt("Новый тип обработки", probe.treatment_type);
-    if (!newTreatment) return;
-    await api<Probe>(`/probes/${probe.id}`, {
-      method: "PUT",
-      body: JSON.stringify({ name: newName, treatment_type: newTreatment })
+  const runAnalysis = async (probeId: number) => {
+    await api(`/probes/${probeId}/analyze`, {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "yolo",
+        percentile_rule: percentileRule || null,
+        excluded_sample_ids: Array.from(manuallyExcluded)
+      })
     });
+    const details = await api<ProbeAnalyticsDetail>(`/probes/${probeId}/sample-analytics`);
+    setAnalyticsDetail(details);
     await refreshAll();
   };
 
-  const runAnalysis = async (probeId: number) => {
-    await api(`/probes/${probeId}/analyze?mode=yolo`, { method: "POST" });
-    await refreshAll();
+  const loadProbeAnalytics = async (probeId: number) => {
+    const details = await api<ProbeAnalyticsDetail>(`/probes/${probeId}/sample-analytics`);
+    setAnalyticsDetail(details);
+    setManuallyExcluded(new Set(details.exclusions.filter((item) => item.is_active).map((item) => item.sample_id)));
+  };
+
+  const downloadReport = (probeId: number) => {
+    window.open(`${API_BASE}/probes/${probeId}/reports/download`, "_blank", "noopener,noreferrer");
+  };
+
+  const toggleManualExclusion = (sampleId: number) => {
+    const next = new Set(manuallyExcluded);
+    if (next.has(sampleId)) next.delete(sampleId);
+    else next.add(sampleId);
+    setManuallyExcluded(next);
   };
 
   return (
     <div className="container">
       <h1>Bee BioData Platform</h1>
       {status ? <p className="status">{status}</p> : null}
+
+      <section className="card">
+        <h2>Archive Import Wizard</h2>
+        <form onSubmit={(event) => void uploadArchivePreview(event)}>
+          <select
+            aria-label="Import project"
+            value={archiveProjectId}
+            onChange={(e) => setArchiveProjectId(e.target.value ? Number(e.target.value) : "")}
+          >
+            <option value="">Project</option>
+            {projects.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <input aria-label="Archive ZIP file" type="file" accept=".zip" onChange={(e) => setArchiveFile(e.target.files?.[0] ?? null)} />
+          <button type="submit">Upload ZIP + Preview</button>
+        </form>
+        {archivePreview ? (
+          <>
+            {archivePreview.validation_errors.length > 0 ? (
+              <p className="status">Validation warnings: {archivePreview.validation_errors.join("; ")}</p>
+            ) : null}
+            <table>
+              <thead>
+                <tr>
+                  <th>Type Folder</th>
+                  <th>Species</th>
+                  <th>Short Name</th>
+                  <th>Control Probe</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(archivePreview.hierarchy_preview).map(([typeName, probesByType]) => (
+                  <tr key={typeName}>
+                    <td>{typeName}</td>
+                    <td>
+                      <select
+                        aria-label={`Species mapping for ${typeName}`}
+                        value={mappingByType[typeName]?.species_id ?? ""}
+                        onChange={(e) =>
+                          setMappingByType((prev) => ({
+                            ...prev,
+                            [typeName]: { ...prev[typeName], species_id: Number(e.target.value) }
+                          }))
+                        }
+                      >
+                        <option value="">Select species</option>
+                        {species.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <input
+                        aria-label={`Short name for ${typeName}`}
+                        value={mappingByType[typeName]?.short_name ?? ""}
+                        onChange={(e) =>
+                          setMappingByType((prev) => ({
+                            ...prev,
+                            [typeName]: { ...prev[typeName], short_name: e.target.value }
+                          }))
+                        }
+                      />
+                    </td>
+                    <td>
+                      <select
+                        aria-label={`Control probe for ${typeName}`}
+                        value={mappingByType[typeName]?.control_probe_name ?? ""}
+                        onChange={(e) =>
+                          setMappingByType((prev) => ({
+                            ...prev,
+                            [typeName]: { ...prev[typeName], control_probe_name: e.target.value }
+                          }))
+                        }
+                      >
+                        <option value="">Auto/None</option>
+                        {Object.keys(probesByType).map((probeName) => (
+                          <option key={probeName} value={probeName}>
+                            {probeName}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button onClick={() => void applyArchiveImport()}>Apply Import</button>
+          </>
+        ) : null}
+      </section>
 
       <div className="row">
         <section className="card">
@@ -188,9 +426,13 @@ export default function App() {
             <input value={newUser.full_name} onChange={(e) => setNewUser({ ...newUser, full_name: e.target.value })} placeholder="full name" />
             <button type="submit">Add</button>
           </form>
-          <table><thead><tr><th>ID</th><th>Email</th><th>Name</th></tr></thead><tbody>{users.map((u) => <tr key={u.id}><td>{u.id}</td><td>{u.email}</td><td>{u.full_name}</td></tr>)}</tbody></table>
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Email</th><th>Name</th></tr>
+            </thead>
+            <tbody>{users.map((u) => <tr key={u.id}><td>{u.id}</td><td>{u.email}</td><td>{u.full_name}</td></tr>)}</tbody>
+          </table>
         </section>
-
         <section className="card">
           <h2>Species</h2>
           <form onSubmit={submitSpecies}>
@@ -199,7 +441,9 @@ export default function App() {
             <button type="submit">Add</button>
           </form>
           <table>
-            <thead><tr><th>ID</th><th>Name</th><th>Latin</th><th /></tr></thead>
+            <thead>
+              <tr><th>ID</th><th>Name</th><th>Latin</th><th /></tr>
+            </thead>
             <tbody>{species.map((s) => <tr key={s.id}><td>{s.id}</td><td>{s.name}</td><td>{s.latin_name}</td><td><button className="danger" onClick={() => void remove(`/species/${s.id}`)}>Delete</button></td></tr>)}</tbody>
           </table>
         </section>
@@ -208,7 +452,7 @@ export default function App() {
       <section className="card">
         <h2>Projects</h2>
         <form onSubmit={submitProject}>
-          <select value={newProject.user_id} onChange={(e) => setNewProject({ ...newProject, user_id: e.target.value })}>
+          <select aria-label="Project user" value={newProject.user_id} onChange={(e) => setNewProject({ ...newProject, user_id: e.target.value })}>
             <option value="">User</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
           </select>
@@ -225,20 +469,29 @@ export default function App() {
       <section className="card">
         <h2>Probes</h2>
         <form onSubmit={submitProbe}>
-          <select value={newProbe.project_id} onChange={(e) => setNewProbe({ ...newProbe, project_id: e.target.value })}>
+          <select aria-label="Probe project" value={newProbe.project_id} onChange={(e) => setNewProbe({ ...newProbe, project_id: e.target.value })}>
             <option value="">Project</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <select value={newProbe.species_id} onChange={(e) => setNewProbe({ ...newProbe, species_id: e.target.value })}>
+          <select aria-label="Probe species" value={newProbe.species_id} onChange={(e) => setNewProbe({ ...newProbe, species_id: e.target.value })}>
             <option value="">Species</option>
             {species.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           <input value={newProbe.name} onChange={(e) => setNewProbe({ ...newProbe, name: e.target.value })} placeholder="probe name" />
+          <input value={newProbe.short_name} onChange={(e) => setNewProbe({ ...newProbe, short_name: e.target.value })} placeholder="short name" />
           <input value={newProbe.treatment_type} onChange={(e) => setNewProbe({ ...newProbe, treatment_type: e.target.value })} placeholder="treatment" />
+          <label>
+            <input
+              type="checkbox"
+              checked={newProbe.is_control}
+              onChange={(e) => setNewProbe({ ...newProbe, is_control: e.target.checked })}
+            />
+            Control
+          </label>
           <button type="submit">Add</button>
         </form>
         <table>
-          <thead><tr><th>ID</th><th>Probe</th><th>Type</th><th>Species</th><th>Actions</th></tr></thead>
+          <thead><tr><th>ID</th><th>Probe</th><th>Type</th><th>Species</th><th>Ctrl</th><th>Actions</th></tr></thead>
           <tbody>
             {probes.map((p) => (
               <tr key={p.id}>
@@ -246,9 +499,11 @@ export default function App() {
                 <td>{p.name}</td>
                 <td>{p.treatment_type}</td>
                 <td>{speciesMap.get(p.species_id) ?? p.species_id}</td>
+                <td>{p.is_control ? "yes" : "no"}</td>
                 <td>
-                  <button onClick={() => void editProbe(p)}>Edit</button>{" "}
+                  <button onClick={() => { setSelectedProbeId(p.id); void loadProbeAnalytics(p.id); }}>Details</button>{" "}
                   <button onClick={() => void runAnalysis(p.id)}>Analyze</button>{" "}
+                  <button onClick={() => downloadReport(p.id)}>Download report</button>{" "}
                   <button className="danger" onClick={() => void remove(`/probes/${p.id}`)}>Delete</button>
                 </td>
               </tr>
@@ -260,7 +515,7 @@ export default function App() {
       <section className="card">
         <h2>Samples</h2>
         <form onSubmit={submitSample}>
-          <select value={newSample.probe_id} onChange={(e) => setNewSample({ ...newSample, probe_id: e.target.value })}>
+          <select aria-label="Sample probe" value={newSample.probe_id} onChange={(e) => setNewSample({ ...newSample, probe_id: e.target.value })}>
             <option value="">Probe</option>
             {probes.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -276,11 +531,11 @@ export default function App() {
       <section className="card">
         <h2>Image Upload</h2>
         <form onSubmit={(e) => void uploadImages(e)}>
-          <select value={uploadSampleId} onChange={(e) => setUploadSampleId(Number(e.target.value))}>
+          <select aria-label="Upload sample" value={uploadSampleId} onChange={(e) => setUploadSampleId(Number(e.target.value))}>
             <option value="">Sample</option>
             {samples.map((s) => <option key={s.id} value={s.id}>{`${s.id}: ${probeMap.get(s.probe_id)?.name ?? "probe"} / ${s.replicate_label}`}</option>)}
           </select>
-          <input type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
+          <input aria-label="Sample image files" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
           <button type="submit">Upload JPG/PNG</button>
         </form>
         <table>
@@ -290,9 +545,69 @@ export default function App() {
       </section>
 
       <section className="card">
+        <h2>Per-sample Analytics</h2>
+        <form onSubmit={(event) => { event.preventDefault(); if (selectedProbeId) void runAnalysis(Number(selectedProbeId)); }}>
+          <select aria-label="Analytics probe" value={selectedProbeId} onChange={(e) => setSelectedProbeId(Number(e.target.value))}>
+            <option value="">Probe</option>
+            {probes.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <select aria-label="Percentile rule" value={percentileRule} onChange={(e) => setPercentileRule(e.target.value)}>
+            <option value="">No percentile cut</option>
+            <option value="p90">p90</option>
+            <option value="p95">p95</option>
+          </select>
+          <button type="submit">Recalculate with exclusions</button>
+        </form>
+        {analyticsDetail ? (
+          <>
+            <table>
+              <thead>
+                <tr><th>Exclude</th><th>Sample</th><th>Titer</th><th>Photos</th><th>Spores</th><th>IQR outlier</th></tr>
+              </thead>
+              <tbody>
+                {analyticsDetail.analyses.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <input
+                        aria-label={`Exclude sample ${item.sample_id}`}
+                        type="checkbox"
+                        checked={manuallyExcluded.has(item.sample_id)}
+                        onChange={() => toggleManualExclusion(item.sample_id)}
+                      />
+                    </td>
+                    <td>{item.sample_id}</td>
+                    <td>{item.titer.toFixed(4)}</td>
+                    <td>{item.n_photos}</td>
+                    <td>{item.total_spores}</td>
+                    <td>{analyticsDetail.iqr_outlier_sample_ids.includes(item.sample_id) ? "yes" : "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Plot
+              data={[
+                {
+                  type: "scatter",
+                  mode: "lines+markers",
+                  x: analyticsDetail.analyses.map((item) => item.sample_id),
+                  y: analyticsDetail.analyses.map((item) => item.titer),
+                  marker: {
+                    color: analyticsDetail.analyses.map((item) =>
+                      manuallyExcluded.has(item.sample_id) ? "#b42318" : "#0b5fff"
+                    )
+                  }
+                }
+              ]}
+              layout={{ width: 1000, height: 300, title: { text: "Sample titers inside probe" } }}
+            />
+          </>
+        ) : null}
+      </section>
+
+      <section className="card">
         <h2>Results Dashboard</h2>
         <table>
-          <thead><tr><th>Species</th><th>Probe</th><th>Mean</th><th>Std</th><th>n</th><th>P-value</th><th>Method</th></tr></thead>
+          <thead><tr><th>Species</th><th>Probe</th><th>Mean</th><th>Std</th><th>Std before</th><th>Std delta</th><th>n</th><th>P-value</th><th>Method</th></tr></thead>
           <tbody>
             {results.map((r) => {
               const probe = probeMap.get(r.probe_id);
@@ -302,6 +617,8 @@ export default function App() {
                   <td>{probe?.name ?? r.probe_id}</td>
                   <td>{r.mean_titer.toFixed(3)}</td>
                   <td>{r.std_titer.toFixed(3)}</td>
+                  <td>{(r.std_titer_before_filter ?? 0).toFixed(3)}</td>
+                  <td>{((r.std_delta_ratio ?? 0) * 100).toFixed(1)}%</td>
                   <td>{r.n_measurements}</td>
                   <td>{r.p_value?.toFixed(6) ?? "N/A"}</td>
                   <td>{r.method}</td>
@@ -310,7 +627,9 @@ export default function App() {
             })}
           </tbody>
         </table>
-
+        {selectedProbeId && resultMap.get(Number(selectedProbeId))?.std_delta_ratio && (resultMap.get(Number(selectedProbeId))?.std_delta_ratio || 0) >= 0.2 ? (
+          <p className="status">Warning: p90/p95 or exclusions changed std by 20%+ for selected probe.</p>
+        ) : null}
         <Plot
           data={[
             {

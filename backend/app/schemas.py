@@ -66,6 +66,8 @@ class ProbeBase(BaseModel):
     species_id: int
     name: str
     treatment_type: str
+    short_name: str | None = None
+    is_control: bool = False
     notes: str | None = None
 
 
@@ -78,6 +80,8 @@ class ProbeUpdate(BaseModel):
     species_id: int | None = None
     name: str | None = None
     treatment_type: str | None = None
+    short_name: str | None = None
+    is_control: bool | None = None
     notes: str | None = None
 
 
@@ -132,6 +136,10 @@ class ProbeResultRead(BaseModel):
     n_measurements: int
     p_value: float | None
     method: str
+    percentile_rule: str | None = None
+    std_titer_before_filter: float | None = None
+    std_delta_ratio: float | None = None
+    outlier_summary: str | None = None
     updated_at: datetime
 
     class Config:
@@ -145,11 +153,17 @@ class ProbeResultUpsert(BaseModel):
     n_measurements: int
     p_value: float | None = None
     method: str = "manual"
+    percentile_rule: str | None = None
+    std_titer_before_filter: float | None = None
+    std_delta_ratio: float | None = None
+    outlier_summary: str | None = None
 
 
 class ModelWeightBase(BaseModel):
     project_id: int | None = None
+    species_id: int | None = None
     name: str
+    group_slug: str | None = None
     path: str
     is_active: bool = False
 
@@ -173,3 +187,120 @@ class AnalyzeResponse(BaseModel):
     n_measurements: int
     p_value: float | None
     method: str
+    percentile_rule: str | None = None
+    std_titer_before_filter: float | None = None
+    std_delta_ratio: float | None = None
+    outlier_summary: str | None = None
+
+
+class SpeciesAliasBase(BaseModel):
+    species_id: int
+    alias: str
+    normalized_alias: str
+    is_common_abbreviation: bool = False
+
+
+class SpeciesAliasCreate(BaseModel):
+    species_id: int
+    alias: str
+    is_common_abbreviation: bool = False
+
+
+class SpeciesAliasRead(SpeciesAliasBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ImportTypeMappingBase(BaseModel):
+    type_name: str
+    species_id: int | None = None
+    short_name: str | None = None
+    suggested_latin_name: str | None = None
+    control_probe_name: str | None = None
+
+
+class ImportTypeMappingRead(ImportTypeMappingBase):
+    id: int
+    batch_id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ImportBatchRead(BaseModel):
+    id: int
+    project_id: int
+    archive_name: str
+    extracted_path: str
+    status: str
+    created_at: datetime
+    type_mappings: list[ImportTypeMappingRead] = []
+
+    class Config:
+        from_attributes = True
+
+
+class ImportArchivePreviewResponse(BaseModel):
+    batch: ImportBatchRead
+    hierarchy_preview: dict[str, dict[str, list[str]]]
+    validation_errors: list[str]
+
+
+class ImportTypeMappingApply(BaseModel):
+    type_name: str
+    species_id: int
+    short_name: str
+    control_probe_name: str | None = None
+
+
+class ApplyImportRequest(BaseModel):
+    mappings: list[ImportTypeMappingApply]
+
+
+class SampleAnalysisRead(BaseModel):
+    id: int
+    probe_id: int
+    sample_id: int
+    titer: float
+    n_photos: int
+    total_spores: int
+    method: str
+    metadata_json: str | None = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ProbeExclusionRead(BaseModel):
+    id: int
+    probe_id: int
+    sample_id: int
+    reason: str
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AnalyzeRequest(BaseModel):
+    mode: str | None = None
+    percentile_rule: str | None = None
+    excluded_sample_ids: list[int] = []
+
+
+class ProbeAnalyticsDetailResponse(BaseModel):
+    probe_id: int
+    analyses: list[SampleAnalysisRead]
+    exclusions: list[ProbeExclusionRead]
+    iqr_outlier_sample_ids: list[int]
+
+
+class DownloadReportResponse(BaseModel):
+    probe_id: int
+    archive_path: str
