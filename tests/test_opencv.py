@@ -110,6 +110,35 @@ class TestEdgeDetector:
         detector_with_debug = EdgeDetector(debug_path="/tmp/debug")
         assert detector_with_debug.debug_path == "/tmp/debug"
 
+    def test_remove_long_lines_single_line(self):
+        """Regression: cv2 may return (N, 4) for a single HoughLinesP line.
+
+        Under numpy >= 2.5 bindings, a one-line result comes back as shape
+        (1, 4) instead of (1, 1, 4), so `line[0]` is a scalar and the unpack
+        used to fail.
+        """
+        detector = EdgeDetector()
+
+        edges = np.zeros((200, 200), dtype=np.uint8)
+        edges[50, 10:190] = 255  # a single 180 px straight line
+
+        result = detector._remove_long_lines(edges)
+
+        assert result.shape == (200, 200)
+        assert result.dtype == np.uint8
+        # The drawn line must be erased from the edge image.
+        assert result[50, 10:190].sum() == 0
+
+    def test_remove_long_lines_none(self):
+        """HoughLinesP with no matches must return edges unchanged."""
+        detector = EdgeDetector()
+
+        edges = np.zeros((100, 100), dtype=np.uint8)
+        edges[40, 20:80] = 255  # too short to match minLineLength=80
+
+        result = detector._remove_long_lines(edges)
+        assert np.array_equal(result, edges)
+
     def test_detect_edges_output_shape(self):
         """Test edge detection output shape."""
         detector = EdgeDetector()
