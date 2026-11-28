@@ -1,15 +1,11 @@
-# 1. Тяжелые бинарники торча. PyPI-колесо под Windows — CPU-сборка
-#    (torch>=2.15 поддерживает Python 3.15).
-#    Для GPU (NVIDIA, CUDA 13.2) закомментируйте две строки ниже и
-#    раскомментируйте блок: точный пин +cu132 ищется в pytorch-индексе
-#    и в pip, и в uv.
+# 1. Torch и детекция. PyPI-колесо под Windows — CPU-сборка.
+#    Для GPU (NVIDIA, CUDA 13.2) закомментируй torch/torchvision ниже
+#    и раскомментируй блок cu132:
+torch>=2.15
+torchvision
 # --extra-index-url https://download.pytorch.org/whl/cu132
 # torch==2.15.0+cu132
 # torchvision==0.29.1+cu132
-#    Прежний nightly cu130-индекс удалён: он заброшен и для cp315 отдает
-#    только Linux-колеса, затеняя собой PyPI при разрешении зависимостей.
-torch>=2.15
-torchvision
 ultralytics>=8.3.0
 sahi>=0.11.36
 
