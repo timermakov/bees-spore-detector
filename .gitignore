@@ -49,3 +49,6 @@ dist/
 # Cleanup: stale build artifacts and generated outputs
 frontend/src/*.js
 analysis_output/
+
+# Local environments (any suffix)
+.venv*/
