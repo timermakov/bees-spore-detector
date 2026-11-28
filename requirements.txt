@@ -1,11 +1,8 @@
 # 1. Torch и детекция. PyPI-колесо под Windows — CPU-сборка.
-#    Для GPU (NVIDIA, CUDA 13.2) закомментируй torch/torchvision ниже
-#    и раскомментируй блок cu132:
+#    GPU-вариант (NVIDIA, CUDA 13.2) — отдельным файлом, без правок:
+#    pip install -r requirements.txt -r requirements-gpu.txt
 torch>=2.15
 torchvision
-# --extra-index-url https://download.pytorch.org/whl/cu132
-# torch==2.15.0+cu132
-# torchvision==0.29.1+cu132
 ultralytics>=8.3.0
 sahi>=0.11.36
 
