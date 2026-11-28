@@ -49,6 +49,21 @@ morphology_padding_ratio: 0.15
 morphology_montage_columns: 10
 # Microscope scale. null keeps the report in pixels.
 microns_per_pixel: null
+# Boundary measurer for spore size and shape:
+# - radial_rim: phase-contrast spores (a bright core inside a dark rim).
+#   Rays from the box center find the rim's darkest point and the return to
+#   background halfway down the brightness dip; the boundary is halfway
+#   between them. Plain dark objects are covered too: their boundary is the
+#   return point itself.
+# - mask: solid dark or bright objects without a rim. Threshold halfway
+#   between the center intensity and the crop background; polarity
+#   (dark-on-bright or bright-on-dark) is detected automatically. Fitted axes
+#   grow by 1 px (a mask contour runs through outer pixel centers) and the
+#   area is the exact pixel count of the object.
+morphology_estimator: radial_rim
+# Per-class overrides; classes not listed use morphology_estimator.
+# Example: {spore: radial_rim, bubble: mask}
+morphology_estimators: {}
 
 # ========== YOLO Configuration ==========
 yolo_datasets_root: dataset_train

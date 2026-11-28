@@ -209,6 +209,17 @@ python -m bees.main hierarchy-analyze \
   --inside-square
 ```
 
+### Spore size measurement (morphology)
+
+After detection, every accepted box becomes a region of interest and the object's boundary is measured inside it. The measurer is chosen by `morphology_estimator` in `config.yaml`, with per-class overrides in `morphology_estimators` (for example `{spore: radial_rim, bubble: mask}`):
+
+| Mode | Use for | How it measures |
+| --- | --- | --- |
+| `radial_rim` (default) | Phase-contrast spores: a bright core inside a dark rim | Rays from the box center find the rim's darkest point and the return to background halfway down the brightness dip; the boundary sits halfway between them. Plain dark objects are covered too — their boundary is the return point itself. |
+| `mask` | Solid dark or bright objects without a rim | Threshold halfway between the center intensity and the crop background; polarity (dark-on-bright or bright-on-dark) is detected automatically. Fitted axes grow by 1 px (a mask contour runs through outer pixel centers), and the area is the exact pixel count of the object. |
+
+The measurer used for each spore is recorded in the `estimator` column of `morphology_spores.csv`. Objects whose boundary cannot be found fall back to the bbox ellipse; those rows stay in the CSV but out of the percentile summaries.
+
 ### Output Files
 
 The pipeline generates:

@@ -18,8 +18,16 @@ logger = logging.getLogger(__name__)
 
 PERCENTILES = (5, 25, 50, 75, 95)
 CONTOUR_SOURCE = "contour"
-RECT_SOURCE = "min_area_rect"
 BBOX_SOURCE = "bbox_ellipse"
+RAY_STEP_DEG = 3.0
+RAY_STEP_PX = 0.5
+MIN_RIM_CONTRAST = 8.0
+MIN_BOUNDARY_POINTS = 30
+MAX_RADIAL_OUTLIER_PX = 1.5
+RADIAL_ROBUST_PASSES = 3
+RADIAL_RIM_ESTIMATOR = "radial_rim"
+MASK_ESTIMATOR = "mask"
+ESTIMATOR_NAMES = (RADIAL_RIM_ESTIMATOR, MASK_ESTIMATOR)
 SUMMARY_METRICS = (
     "major_px",
     "minor_px",
@@ -71,6 +79,7 @@ DETAIL_FIELDS = (
     ("solidity", "Solidity"),
     ("angle_deg", "Угол большой оси, градусы"),
     ("source", "Источник"),
+    ("estimator", "Измеритель"),
     ("edge_support_ratio", "Поддержка краёв"),
     ("intensity_diff", "Разница яркости"),
     ("bbox_width_px", "Ширина рамки, пикс."),
@@ -94,9 +103,9 @@ class MorphologySettings:
     padding_ratio: float
     montage_columns: int
     microns_per_pixel: Optional[float]
-    canny_threshold1: int
-    canny_threshold2: int
     analysis_square_size: int
+    estimator: str
+    estimators: Dict[str, str]
     count_inside_square: bool = False
 
 
@@ -122,6 +131,7 @@ class SporeMeasurement:
     solidity: float
     angle_deg: float
     source: str
+    estimator: str
     edge_support_ratio: Optional[float]
     intensity_diff: Optional[float]
     bbox_width_px: Optional[float]
@@ -151,6 +161,7 @@ class SporeMeasurement:
             "solidity": self.solidity,
             "angle_deg": self.angle_deg,
             "source": self.source,
+            "estimator": self.estimator,
             "edge_support_ratio": self.edge_support_ratio,
             "intensity_diff": self.intensity_diff,
             "bbox_width_px": self.bbox_width_px,
@@ -220,16 +231,45 @@ def morphology_settings(
     square_size = config_manager.get_int_param("analysis_square_size")
     if count_inside_square is None:
         count_inside_square = config_manager.get_bool_param("count_inside_square")
+    estimator = config_manager.get_string_param("morphology_estimator")
+    if estimator not in ESTIMATOR_NAMES:
+        raise ConfigurationError(
+            f"config.yaml 'morphology_estimator' must be one of {list(ESTIMATOR_NAMES)}, got {estimator!r}"
+        )
+    estimators = _estimator_map(config_manager.get_param("morphology_estimators"))
     return MorphologySettings(
         confidence=chosen,
         padding_ratio=float(padding_ratio),
         montage_columns=int(montage_columns),
         microns_per_pixel=scale,
-        canny_threshold1=config_manager.get_int_param("canny_threshold1"),
-        canny_threshold2=config_manager.get_int_param("canny_threshold2"),
         analysis_square_size=square_size,
+        estimator=estimator,
+        estimators=estimators,
         count_inside_square=bool(count_inside_square) and square_size > 0,
     )
+
+
+def _estimator_map(value) -> Dict[str, str]:
+    """Per-class estimator overrides. Null means an empty map."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigurationError(
+            f"config.yaml 'morphology_estimators' must be a mapping of class to estimator, got {value!r}"
+        )
+    result = {}
+    for class_name, estimator in value.items():
+        if not isinstance(class_name, str) or not class_name.strip():
+            raise ConfigurationError(
+                f"config.yaml 'morphology_estimators' keys must be non-empty class names, got {class_name!r}"
+            )
+        if estimator not in ESTIMATOR_NAMES:
+            raise ConfigurationError(
+                f"config.yaml 'morphology_estimators' for class {class_name!r} must be one of "
+                f"{list(ESTIMATOR_NAMES)}, got {estimator!r}"
+            )
+        result[class_name] = estimator
+    return result
 
 
 def measurement_from_contour(contour: np.ndarray) -> Dict[str, float]:
@@ -311,6 +351,7 @@ def measure_detections(
                 image,
                 bbox,
                 settings,
+                settings.estimators.get(class_name, settings.estimator),
                 image_path=image_path,
                 type_name=type_name,
                 probe_name=probe_name,
@@ -333,15 +374,34 @@ def measure_opencv_contours(
     probe_name: str = "",
     sample_name: str = "",
 ) -> List[SporeMeasurement]:
-    """Measure contours the OpenCV detector already accepted."""
+    """Re-measure contours the OpenCV detector already accepted.
+
+    The detector contour follows the Canny edge stroke, so the size comes from
+    the configured estimator inside the contour's box. If no boundary is found
+    the detector contour itself is recorded as a fallback row, out of summaries.
+    """
     width, height = image.size
     gray = np.array(image.convert("L"))
     measured: List[SporeMeasurement] = []
     for contour in contours:
-        try:
-            geometry = measurement_from_contour(contour)
-        except (cv2.error, ValueError):
-            continue
+        bounds = cv2.boundingRect(np.asarray(contour))
+        bbox = (bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3])
+        crop, origin, clipped = _padded_crop(image, bbox, settings.padding_ratio)
+        geometry = None
+        source = BBOX_SOURCE
+        estimator = ""
+        intensity = None
+        if crop is not None:
+            found = _contour_in_crop(crop, origin, bbox, settings, settings.estimator)
+            if found is not None:
+                geometry, source, _support, intensity = found
+                estimator = settings.estimator
+        if geometry is None:
+            try:
+                geometry = measurement_from_contour(contour)
+            except (cv2.error, ValueError):
+                continue
+            intensity = _intensity_diff(gray, np.asarray(contour))
         if not _keeps_center(
             geometry["center_x"],
             geometry["center_y"],
@@ -350,9 +410,6 @@ def measure_opencv_contours(
             settings,
         ):
             continue
-        bounds = cv2.boundingRect(np.asarray(contour))
-        bbox = (bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3])
-        crop, _origin, clipped = _padded_crop(image, bbox, settings.padding_ratio)
         measured.append(
             SporeMeasurement(
                 image_path=image_path,
@@ -372,14 +429,15 @@ def measure_opencv_contours(
                 circularity=geometry["circularity"],
                 solidity=geometry["solidity"],
                 angle_deg=geometry["angle_deg"],
-                source=CONTOUR_SOURCE,
+                source=source,
+                estimator=estimator,
                 edge_support_ratio=None,
-                intensity_diff=_intensity_diff(gray, np.asarray(contour)),
+                intensity_diff=intensity,
                 bbox_width_px=float(bounds[2]),
                 bbox_height_px=float(bounds[3]),
                 crop_clipped=clipped,
                 population="opencv_accepted",
-                crop=crop,
+                crop=crop if source == CONTOUR_SOURCE else None,
             )
         )
     return measured
@@ -536,6 +594,7 @@ def _measure_box(
     image: Image.Image,
     bbox: Tuple[float, float, float, float],
     settings: MorphologySettings,
+    estimator: str,
     **identity,
 ) -> SporeMeasurement:
     width = max(0.0, bbox[2] - bbox[0])
@@ -545,10 +604,12 @@ def _measure_box(
     source = BBOX_SOURCE
     edge_support = None
     intensity = None
+    measured_by = ""
     if crop is not None:
-        found = _contour_in_crop(crop, origin, bbox, settings)
+        found = _contour_in_crop(crop, origin, bbox, settings, estimator)
         if found is not None:
             geometry, source, edge_support, intensity = found
+            measured_by = estimator
     if geometry is None:
         geometry = _bbox_ellipse(bbox)
         source = BBOX_SOURCE
@@ -565,6 +626,7 @@ def _measure_box(
         solidity=geometry["solidity"],
         angle_deg=geometry["angle_deg"],
         source=source,
+        estimator=measured_by,
         edge_support_ratio=edge_support,
         intensity_diff=intensity,
         bbox_width_px=width,
@@ -596,73 +658,194 @@ def _padded_crop(image: Image.Image, bbox, padding_ratio: float):
     return crop, (x1, y1), clipped
 
 
-def _contour_in_crop(crop: np.ndarray, origin, bbox, settings: MorphologySettings):
-    """Largest outer contour that contains the box center, or a rectangle fallback."""
-    from bees.opencv.image_proc import EdgeDetector, ImagePreprocessor
+def _contour_in_crop(crop: np.ndarray, origin, bbox, settings: MorphologySettings, estimator: str):
+    """Object boundary inside the crop, found by the configured estimator.
 
-    preprocessed = ImagePreprocessor().preprocess(Image.fromarray(crop))
-    edges, edges_strong = EdgeDetector().detect_edges(
-        preprocessed, settings.canny_threshold1, settings.canny_threshold2
-    )
-    cleaned = EdgeDetector().clean_edges(edges)
-    contours, _hierarchy = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    `radial_rim` — phase-contrast spores (a bright core inside a dark rim):
+    rays from the box center find the darkest point of the rim and the exit
+    back to background; the boundary radius sits halfway between them. The
+    annotated boundary is the middle of that dark ring — not the Canny edge of
+    the halo around it, which is what an edge-map contour follows and why the
+    old path read ~1 px (up to 7 px with a strong halo) too large. Solid dark
+    objects have no bright core, so their boundary is the mid-level exit.
+
+    `mask` — solid dark or bright objects: mid-level threshold between the
+    center and the background, polarity chosen automatically.
+
+    Returns (geometry, source, edge support, intensity difference) or None.
+    """
+    gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    blurred = cv2.GaussianBlur(gray, (3, 3), 0).astype(np.float32)
     center = (
         ((bbox[0] + bbox[2]) / 2.0) - origin[0],
         ((bbox[1] + bbox[3]) / 2.0) - origin[1],
     )
-    containing = []
-    long_contours = []
-    for contour in contours:
-        area = float(cv2.contourArea(contour))
-        if len(contour) >= 5 and area > 0:
-            long_contours.append(contour)
-            if cv2.pointPolygonTest(contour, center, False) >= 0:
-                containing.append((area, contour))
-    if containing:
-        contour = max(containing, key=lambda item: item[0])[1]
+    bbox_crop = (
+        bbox[0] - origin[0], bbox[1] - origin[1],
+        bbox[2] - origin[0], bbox[3] - origin[1],
+    )
+    if estimator == MASK_ESTIMATOR:
+        found = _mask_contour(blurred, center)
+        if found is None:
+            return None
+        contour, pixel_area = found
+        try:
+            geometry = _mask_geometry(contour, pixel_area)
+        except (cv2.error, ValueError):
+            return None
+    else:
+        samples = _radial_boundary(blurred, center, bbox_crop)
+        if samples is None:
+            return None
+        contour = _fit_robust_ellipse(samples)
         try:
             geometry = measurement_from_contour(contour)
         except (cv2.error, ValueError):
-            geometry = None
-        else:
-            geometry["center_x"] += origin[0]
-            geometry["center_y"] += origin[1]
-            return (
-                geometry,
-                CONTOUR_SOURCE,
-                _edge_support(edges_strong, contour),
-                _intensity_diff(preprocessed, contour),
-            )
-    if long_contours:
-        contour = max(long_contours, key=lambda item: float(cv2.contourArea(item)))
-        geometry = _rect_geometry(contour)
-        if geometry is not None:
-            geometry["center_x"] += origin[0]
-            geometry["center_y"] += origin[1]
-            return geometry, RECT_SOURCE, None, None
-    return None
+            return None
+    geometry["center_x"] += origin[0]
+    geometry["center_y"] += origin[1]
+    return (
+        geometry,
+        CONTOUR_SOURCE,
+        None,
+        _intensity_diff(gray, np.round(contour).astype(np.int32)),
+    )
 
 
-def _rect_geometry(contour: np.ndarray) -> Optional[Dict[str, float]]:
-    try:
-        (center_x, center_y), (axis_a, axis_b), angle = cv2.minAreaRect(contour)
-    except cv2.error:
+def _mask_contour(gray: np.ndarray, center) -> Optional[Tuple[np.ndarray, int]]:
+    """Largest mid-level component containing the center, plus its pixel area.
+
+    Polarity is automatic: the mask follows the darker side when the center is
+    darker than the background and the brighter side otherwise.
+    """
+    border = np.concatenate([gray[0].ravel(), gray[-1].ravel(), gray[:, 0], gray[:, -1]])
+    background = float(np.median(border))
+    cx = min(max(0, int(round(center[0]))), gray.shape[1] - 1)
+    cy = min(max(0, int(round(center[1]))), gray.shape[0] - 1)
+    body = float(gray[max(0, cy - 1):cy + 2, max(0, cx - 1):cx + 2].mean())
+    if abs(body - background) < MIN_RIM_CONTRAST:
         return None
-    if max(axis_a, axis_b) <= 0:
+    threshold = (body + background) / 2.0
+    if body > background:
+        mask = np.where(gray > threshold, 255, 0).astype(np.uint8)
+    else:
+        mask = np.where(gray < threshold, 255, 0).astype(np.uint8)
+    contours, _hierarchy = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    best = None
+    for contour in contours:
+        if len(contour) >= 5 and cv2.contourArea(contour) > 0:
+            if cv2.pointPolygonTest(contour, (float(center[0]), float(center[1])), False) >= 0:
+                if best is None or cv2.contourArea(contour) > cv2.contourArea(best):
+                    best = contour
+    if best is None:
         return None
-    perimeter = float(cv2.arcLength(contour, True))
-    hull_area = float(cv2.contourArea(cv2.convexHull(contour)))
-    area = float(cv2.contourArea(contour))
+    filled = np.zeros(gray.shape[:2], dtype=np.uint8)
+    cv2.drawContours(filled, [best], -1, 255, -1)
+    return best, int(cv2.countNonZero(filled))
+
+
+def _mask_geometry(contour: np.ndarray, pixel_area: int) -> Dict[str, float]:
+    """Ellipse of a mask contour in the pixel-footprint convention.
+
+    A mask contour runs through the centers of the outermost object pixels,
+    half a pixel inside the edge on each side, so the fitted axes grow by one
+    pixel; the area is the true pixel count of the object.
+    """
+    (center_x, center_y), (axis_a, axis_b), angle = cv2.fitEllipse(contour)
     return _geometry(
-        major=_major(axis_a, axis_b),
-        minor=_minor(axis_a, axis_b),
+        major=_major(axis_a, axis_b) + 1.0,
+        minor=_minor(axis_a, axis_b) + 1.0,
         angle_deg=_major_axis_angle(axis_a, axis_b, angle),
         center_x=float(center_x),
         center_y=float(center_y),
-        area=area if area > 0 else float(axis_a * axis_b),
-        perimeter=perimeter,
-        hull_area=hull_area,
+        area=float(pixel_area),
+        perimeter=float(cv2.arcLength(contour, True)),
+        hull_area=float(cv2.contourArea(cv2.convexHull(contour))),
     )
+
+
+def _ray_profile(gray: np.ndarray, cx: float, cy: float, dx: float, dy: float, r_max: float):
+    """Intensity along one ray, bilinear samples every RAY_STEP_PX."""
+    radii = np.arange(0.0, r_max, RAY_STEP_PX)
+    xs = np.clip(cx + radii * dx, 0, gray.shape[1] - 1.001).astype(np.float32)
+    ys = np.clip(cy + radii * dy, 0, gray.shape[0] - 1.001).astype(np.float32)
+    values = cv2.remap(gray, xs.reshape(1, -1), ys.reshape(1, -1), cv2.INTER_LINEAR)
+    return radii, values.ravel()
+
+
+def _radial_boundary(gray: np.ndarray, center, bbox) -> Optional[np.ndarray]:
+    """(angle, radius) boundary samples around the center, or None.
+
+    The level is halfway between the background and the darkest rim pixel of
+    the box region. A ray is skipped when it never returns toward background
+    (neighbouring spore or frame edge) or its rim is too faint.
+    """
+    border = np.concatenate([gray[0].ravel(), gray[-1].ravel(), gray[:, 0], gray[:, -1]])
+    background = float(np.median(border))
+    x1 = max(0, int(math.floor(bbox[0])))
+    y1 = max(0, int(math.floor(bbox[1])))
+    x2 = min(gray.shape[1], int(math.ceil(bbox[2])))
+    y2 = min(gray.shape[0], int(math.ceil(bbox[3])))
+    if x2 - x1 < 3 or y2 - y1 < 3:
+        return None
+    rim = float(gray[y1:y2, x1:x2].min())
+    if background - rim < MIN_RIM_CONTRAST:
+        return None
+    threshold = background - 0.5 * (background - rim)
+    cap = min(0.9 * max(bbox[2] - bbox[0], bbox[3] - bbox[1]), 60.0)
+    samples = []
+    for deg in np.arange(0.0, 360.0, RAY_STEP_DEG):
+        dx = math.cos(math.radians(deg))
+        dy = math.sin(math.radians(deg))
+        radii, values = _ray_profile(gray, center[0], center[1], dx, dy, cap)
+        if len(values) < 4:
+            continue
+        if float(values[:3].mean()) < threshold:
+            # Solid dark object: the ray starts inside the body.
+            exited = 0
+            while exited < len(values) and values[exited] < threshold:
+                exited += 1
+            if exited >= len(values):
+                continue
+            samples.append((math.radians(deg), radii[exited]))
+            continue
+        dip = int(np.argmin(values))
+        if background - float(values[dip]) < MIN_RIM_CONTRAST or dip == 0:
+            continue
+        exited = dip
+        while exited < len(values) and values[exited] < threshold:
+            exited += 1
+        if exited >= len(values):
+            continue
+        samples.append((math.radians(deg), (radii[dip] + radii[exited]) / 2.0))
+    if len(samples) < MIN_BOUNDARY_POINTS:
+        return None
+    return np.array(
+        [(center[0] + r * math.cos(a), center[1] + r * math.sin(a)) for a, r in samples],
+        dtype=np.float32,
+    )
+
+
+def _fit_robust_ellipse(points: np.ndarray) -> np.ndarray:
+    """fitEllipse with radial outlier rejection: rim gaps let rays escape onto
+    neighbouring structures, and least squares follows even a few wild points."""
+    pts = points.reshape(-1, 1, 2)
+    for _ in range(RADIAL_ROBUST_PASSES):
+        (ex, ey), (axis_a, axis_b), angle = cv2.fitEllipse(pts)
+        turn = math.radians(angle)
+        cos_t, sin_t = math.cos(turn), math.sin(turn)
+        keep = np.zeros(len(pts), dtype=bool)
+        for i, (px, py) in enumerate(pts.reshape(-1, 2)):
+            local_x = (px - ex) * cos_t + (py - ey) * sin_t
+            local_y = -(px - ex) * sin_t + (py - ey) * cos_t
+            norm = math.hypot(
+                local_x / max(axis_a / 2, 1e-6), local_y / max(axis_b / 2, 1e-6)
+            )
+            keep[i] = abs(norm - 1.0) * min(axis_a, axis_b) / 2.0 <= MAX_RADIAL_OUTLIER_PX
+        if bool(keep.all()) or int(keep.sum()) < MIN_BOUNDARY_POINTS:
+            break
+        pts = pts[keep]
+    return pts
 
 
 def _bbox_ellipse(bbox) -> Dict[str, float]:
@@ -693,19 +876,6 @@ def _ellipse_perimeter(semi_major: float, semi_minor: float) -> float:
     total = semi_major + semi_minor
     difference = ((semi_major - semi_minor) / total) ** 2
     return math.pi * total * (1.0 + (3.0 * difference) / (10.0 + math.sqrt(4.0 - 3.0 * difference)))
-
-
-def _edge_support(edges: np.ndarray, contour: np.ndarray) -> Optional[float]:
-    try:
-        perimeter = np.zeros_like(edges)
-        cv2.drawContours(perimeter, [contour], -1, 255, 1)
-        perimeter_pixels = int(cv2.countNonZero(perimeter))
-        if perimeter_pixels == 0:
-            return None
-        overlap = int(cv2.countNonZero(cv2.bitwise_and(edges, perimeter)))
-        return overlap / float(perimeter_pixels)
-    except cv2.error:
-        return None
 
 
 def _intensity_diff(gray: np.ndarray, contour: np.ndarray) -> Optional[float]:

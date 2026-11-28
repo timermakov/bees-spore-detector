@@ -57,6 +57,8 @@ def _write_config(directory: Path, square_size: int = 40, count_inside_square: b
                 "morphology_padding_ratio: 0.15",
                 "morphology_montage_columns: 4",
                 "microns_per_pixel: null",
+                "morphology_estimator: radial_rim",
+                "morphology_estimators: {}",
             ]
         )
         + "\n",
@@ -273,10 +275,19 @@ class TestHierarchyCount:
 
     def test_opencv_sample_folder_records_the_whole_frame(self, tmp_path, monkeypatch):
         # Arrange
+        from PIL import ImageDraw
+
         config_path = _write_config(tmp_path, square_size=40)
         sample = tmp_path / "Sample_1"
         sample.mkdir()
-        Image.new("RGB", (100, 100), color="white").save(sample / "a.png")
+        canvas = Image.new("RGB", (100, 100), color="white")
+        draw = ImageDraw.Draw(canvas)
+        for center_x, center_y in ((50, 50), (5, 5)):
+            draw.ellipse(
+                (center_x - 6, center_y - 6, center_x + 6, center_y + 6),
+                fill=(0, 0, 0),
+            )
+        canvas.save(sample / "a.png")
         analyzer = HierarchicalAnalyzer(config_path=str(config_path), use_yolo=False)
 
         def fake_detect(self, image, **params):
@@ -299,10 +310,19 @@ class TestHierarchyCount:
 
     def test_opencv_sample_folder_records_the_inside_count(self, tmp_path, monkeypatch):
         # Arrange
+        from PIL import ImageDraw
+
         config_path = _write_config(tmp_path, square_size=40, count_inside_square=True)
         sample = tmp_path / "Sample_1"
         sample.mkdir()
-        Image.new("RGB", (100, 100), color="white").save(sample / "a.png")
+        canvas = Image.new("RGB", (100, 100), color="white")
+        draw = ImageDraw.Draw(canvas)
+        for center_x, center_y in ((50, 50), (5, 5)):
+            draw.ellipse(
+                (center_x - 6, center_y - 6, center_x + 6, center_y + 6),
+                fill=(0, 0, 0),
+            )
+        canvas.save(sample / "a.png")
         analyzer = HierarchicalAnalyzer(config_path=str(config_path), use_yolo=False)
 
         def fake_detect(self, image, **params):

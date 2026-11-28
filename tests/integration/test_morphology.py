@@ -43,9 +43,9 @@ def _settings(**overrides):
         "padding_ratio": 0.1,
         "montage_columns": 2,
         "microns_per_pixel": None,
-        "canny_threshold1": 40,
-        "canny_threshold2": 120,
         "analysis_square_size": 80,
+        "estimator": "radial_rim",
+        "estimators": {},
     }
     values.update(overrides)
     from bees.morphology import MorphologySettings
@@ -73,6 +73,7 @@ def _spore(**overrides) -> SporeMeasurement:
         "solidity": 0.95,
         "angle_deg": 15.0,
         "source": CONTOUR_SOURCE,
+        "estimator": "radial_rim",
         "edge_support_ratio": None,
         "intensity_diff": None,
         "bbox_width_px": 12.0,
@@ -207,11 +208,145 @@ class TestDetectionCrop:
 
         # Assert
         assert measured[0].source == CONTOUR_SOURCE
-        assert measured[0].major_px == pytest.approx(72, abs=8)
-        assert measured[0].minor_px == pytest.approx(32, abs=8)
+        assert measured[0].major_px == pytest.approx(72, abs=2)
+        assert measured[0].minor_px == pytest.approx(32, abs=2)
         assert measured[0].crop is not None
         assert measured[0].crop.shape[0] >= 32
         assert measured[0].crop.shape[1] >= 72
+
+
+class TestMeasurementBias:
+    """Known-size synthetic spores must be measured without systematic bias.
+
+    Supersampled rendering gives antialiased edges; ground truth is the drawn
+    continuous ellipse. The old Canny-stroke path read several pixels too
+    large on such shapes, so these tolerances would fail before the fix.
+    """
+
+    def _render(self, cx, cy, semi_a, semi_b, angle, rim_width, blur):
+        import cv2
+
+        scale = 8
+        canvas = np.full((160 * scale, 160 * scale), 150, dtype=np.uint8)
+        center = (int(round(cx * scale)), int(round(cy * scale)))
+        axes = (int(round(semi_a * scale)), int(round(semi_b * scale)))
+        cv2.ellipse(canvas, center, axes, angle, 0, 360, 70, -1)
+        if rim_width is not None:
+            core = (
+                max(1, int(round((semi_a - rim_width) * scale))),
+                max(1, int(round((semi_b - rim_width) * scale))),
+            )
+            cv2.ellipse(canvas, center, core, angle, 0, 360, 200, -1)
+        image = cv2.resize(canvas, (160, 160), interpolation=cv2.INTER_AREA)
+        image = cv2.GaussianBlur(image, (0, 0), blur)
+        noise = np.random.default_rng(7).normal(0, 3.0, image.shape)
+        image = np.clip(image.astype(np.float64) + noise, 0, 255).astype(np.uint8)
+        return Image.fromarray(image).convert("RGB")
+
+    @pytest.mark.parametrize("rim_width", [None, 2.5])
+    def test_axes_bias_stays_subpixel(self, rim_width):
+        # Arrange: rim_width=None is a solid dark spore, 2.5 a rimmed one
+        import cv2  # noqa: F401 (used inside _render)
+        cases = [(16.0, 0.55, 0.0), (22.0, 0.5, 30.0), (12.0, 0.7, 60.0)]
+        settings = _settings(analysis_square_size=0, confidence=0.7, padding_ratio=0.2)
+
+        # Act
+        errors = []
+        for major, ratio, angle in cases:
+            minor = major * ratio
+            image = self._render(80.0, 80.0, major / 2, minor / 2, angle, rim_width, blur=1.0)
+            turn = math.radians(angle)
+            ex = math.sqrt((major / 2 * math.cos(turn)) ** 2 + (minor / 2 * math.sin(turn)) ** 2)
+            ey = math.sqrt((major / 2 * math.sin(turn)) ** 2 + (minor / 2 * math.cos(turn)) ** 2)
+            detection = Detection(
+                (80 - ex - 2, 80 - ey - 2, 80 + ex + 2, 80 + ey + 2), confidence=0.95
+            )
+            measured = measure_detections(
+                image, [detection], settings, image_path="synthetic.png"
+            )
+            assert measured[0].source == CONTOUR_SOURCE
+            errors.append(
+                (measured[0].major_px - major, measured[0].minor_px - minor)
+            )
+
+        # Assert
+        bias_major = float(np.mean([e[0] for e in errors]))
+        bias_minor = float(np.mean([e[1] for e in errors]))
+        assert bias_major == pytest.approx(0.0, abs=1.0)
+        assert bias_minor == pytest.approx(0.0, abs=1.0)
+        for err_major, err_minor in errors:
+            assert abs(err_major) <= 2.5
+            assert abs(err_minor) <= 2.5
+
+
+class TestEstimators:
+    def test_mask_estimator_measures_a_solid_ellipse(self):
+        # Arrange: dark solid ellipse on a bright background
+        import cv2
+
+        canvas = np.full((120, 120, 3), 220, dtype=np.uint8)
+        cv2.ellipse(canvas, (60, 60), (18, 9), 30, 0, 360, (30, 30, 30), -1)
+        image = Image.fromarray(canvas)
+        detection = Detection((38, 44, 82, 76), confidence=0.9)
+
+        # Act
+        measured = measure_detections(
+            image, [detection], _settings(estimator="mask", padding_ratio=0.3),
+            image_path="solid.png",
+        )
+
+        # Assert: 36x18 drawn axes, pixel-footprint convention
+        assert measured[0].source == CONTOUR_SOURCE
+        assert measured[0].estimator == "mask"
+        assert measured[0].major_px == pytest.approx(36, abs=2)
+        assert measured[0].minor_px == pytest.approx(18, abs=2)
+
+    def test_mask_estimator_flips_polarity_for_bright_objects(self):
+        # Arrange: bright ellipse on a dark background
+        import cv2
+
+        canvas = np.full((120, 120, 3), 30, dtype=np.uint8)
+        cv2.ellipse(canvas, (60, 60), (18, 9), 0, 0, 360, (220, 220, 220), -1)
+        image = Image.fromarray(canvas)
+        detection = Detection((40, 48, 80, 72), confidence=0.9)
+
+        # Act
+        measured = measure_detections(
+            image, [detection], _settings(estimator="mask", padding_ratio=0.3),
+            image_path="bright.png",
+        )
+
+        # Assert
+        assert measured[0].source == CONTOUR_SOURCE
+        assert measured[0].major_px == pytest.approx(36, abs=2)
+        assert measured[0].minor_px == pytest.approx(18, abs=2)
+
+    def test_per_class_estimator_override(self):
+        # Arrange: one solid dark ellipse, two class labels
+        import cv2
+
+        canvas = np.full((120, 120, 3), 220, dtype=np.uint8)
+        cv2.ellipse(canvas, (60, 60), (18, 9), 0, 0, 360, (30, 30, 30), -1)
+        image = Image.fromarray(canvas)
+        box = (40, 48, 80, 72)
+        detections = [
+            Detection(box, confidence=0.95, class_name="spore"),
+            Detection(box, confidence=0.95, class_name="bubble"),
+        ]
+
+        # Act
+        measured = measure_detections(
+            image, detections,
+            _settings(estimator="radial_rim", estimators={"bubble": "mask"}, padding_ratio=0.3),
+            image_path="mixed.png",
+            class_names=["spore", "bubble"],
+        )
+
+        # Assert
+        assert [row.estimator for row in measured] == ["radial_rim", "mask"]
+        for row in measured:
+            assert row.source == CONTOUR_SOURCE
+            assert row.major_px == pytest.approx(36, abs=2)
 
 
 class TestReports:
@@ -308,6 +443,8 @@ class TestMorphologyConfig:
                     "morphology_padding_ratio: 0.1",
                     "morphology_montage_columns: 3",
                     "microns_per_pixel: null",
+                    "morphology_estimator: radial_rim",
+                    "morphology_estimators: {}",
                 ]
             )
             + "\n",
@@ -349,6 +486,8 @@ class TestMorphologyConfig:
                     "morphology_padding_ratio: 0.1",
                     "morphology_montage_columns: 3",
                     "microns_per_pixel: null",
+                    "morphology_estimator: radial_rim",
+                    "morphology_estimators: {}",
                 ]
             )
             + "\n",
@@ -377,6 +516,8 @@ class TestMorphologyConfig:
                     "morphology_padding_ratio: 0.1",
                     "morphology_montage_columns: 3",
                     "microns_per_pixel: null",
+                    "morphology_estimator: radial_rim",
+                    "morphology_estimators: {}",
                 ]
             )
             + "\n",
@@ -388,3 +529,63 @@ class TestMorphologyConfig:
         # Assert
         assert settings.analysis_square_size == 0
         assert settings.count_inside_square is False
+
+    @staticmethod
+    def _base_yaml():
+        return [
+            "data_dir: data",
+            "results_dir: results",
+            "canny_threshold1: 20",
+            "canny_threshold2: 40",
+            "analysis_square_size: 0",
+            "count_inside_square: false",
+            "morphology_confidence: 0.7",
+            "morphology_padding_ratio: 0.1",
+            "morphology_montage_columns: 3",
+            "microns_per_pixel: null",
+            "morphology_estimator: radial_rim",
+            "morphology_estimators: {}",
+        ]
+
+    def test_unknown_estimator_is_named(self, tmp_path):
+        # Arrange
+        lines = [
+            "morphology_estimator: magic" if line.startswith("morphology_estimator:") else line
+            for line in self._base_yaml()
+        ]
+        path = _yaml(tmp_path, "\n".join(lines) + "\n")
+
+        # Act
+        with pytest.raises(ConfigurationError) as caught:
+            morphology_settings(create_config_manager(path))
+
+        # Assert
+        assert "morphology_estimator" in str(caught.value)
+        assert "magic" in str(caught.value)
+
+    def test_unknown_per_class_estimator_is_named(self, tmp_path):
+        # Arrange
+        lines = self._base_yaml()
+        lines[-1] = 'morphology_estimators: {spore: magic}'
+        path = _yaml(tmp_path, "\n".join(lines) + "\n")
+
+        # Act
+        with pytest.raises(ConfigurationError) as caught:
+            morphology_settings(create_config_manager(path))
+
+        # Assert
+        assert "morphology_estimators" in str(caught.value)
+        assert "magic" in str(caught.value)
+
+    def test_null_estimator_map_means_no_overrides(self, tmp_path):
+        # Arrange
+        lines = self._base_yaml()
+        lines[-1] = "morphology_estimators: null"
+        path = _yaml(tmp_path, "\n".join(lines) + "\n")
+
+        # Act
+        settings = morphology_settings(create_config_manager(path))
+
+        # Assert
+        assert settings.estimator == "radial_rim"
+        assert settings.estimators == {}
