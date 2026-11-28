@@ -61,7 +61,7 @@ class CVATToCocoConverter:
 
             require_positive_image_size(annotation.name, annotation.width, annotation.height)
             try:
-                file_name = str(image_path.relative_to(images_dir))
+                file_name = image_path.relative_to(images_dir).as_posix()
             except ValueError:
                 file_name = image_path.name
             _, _, _, CocoImage, _ = _sahi_coco()

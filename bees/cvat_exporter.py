@@ -98,7 +98,7 @@ class CVATExporter:
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
             for file_path in source_dir.rglob("*"):
                 if file_path.is_file():
-                    arcname = file_path.relative_to(source_dir)
+                    arcname = file_path.relative_to(source_dir).as_posix()
                     zipf.write(file_path, arcname)
 
     def _list_image_files(self, source_dir: Path, extensions: List[str]) -> List[Path]:
