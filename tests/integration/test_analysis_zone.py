@@ -57,6 +57,8 @@ def _write_config(directory: Path, square_size: int = 40, count_inside_square: b
                 "morphology_padding_ratio: 0.15",
                 "morphology_montage_columns: 4",
                 "microns_per_pixel: null",
+                "morphology_estimator: radial_rim",
+                "morphology_estimators: {}",
             ]
         )
         + "\n",

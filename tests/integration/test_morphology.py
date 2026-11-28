@@ -44,6 +44,8 @@ def _settings(**overrides):
         "montage_columns": 2,
         "microns_per_pixel": None,
         "analysis_square_size": 80,
+        "estimator": "radial_rim",
+        "estimators": {},
     }
     values.update(overrides)
     from bees.morphology import MorphologySettings
@@ -71,6 +73,7 @@ def _spore(**overrides) -> SporeMeasurement:
         "solidity": 0.95,
         "angle_deg": 15.0,
         "source": CONTOUR_SOURCE,
+        "estimator": "radial_rim",
         "edge_support_ratio": None,
         "intensity_diff": None,
         "bbox_width_px": 12.0,
@@ -276,6 +279,76 @@ class TestMeasurementBias:
             assert abs(err_minor) <= 2.5
 
 
+class TestEstimators:
+    def test_mask_estimator_measures_a_solid_ellipse(self):
+        # Arrange: dark solid ellipse on a bright background
+        import cv2
+
+        canvas = np.full((120, 120, 3), 220, dtype=np.uint8)
+        cv2.ellipse(canvas, (60, 60), (18, 9), 30, 0, 360, (30, 30, 30), -1)
+        image = Image.fromarray(canvas)
+        detection = Detection((38, 44, 82, 76), confidence=0.9)
+
+        # Act
+        measured = measure_detections(
+            image, [detection], _settings(estimator="mask", padding_ratio=0.3),
+            image_path="solid.png",
+        )
+
+        # Assert: 36x18 drawn axes, pixel-footprint convention
+        assert measured[0].source == CONTOUR_SOURCE
+        assert measured[0].estimator == "mask"
+        assert measured[0].major_px == pytest.approx(36, abs=2)
+        assert measured[0].minor_px == pytest.approx(18, abs=2)
+
+    def test_mask_estimator_flips_polarity_for_bright_objects(self):
+        # Arrange: bright ellipse on a dark background
+        import cv2
+
+        canvas = np.full((120, 120, 3), 30, dtype=np.uint8)
+        cv2.ellipse(canvas, (60, 60), (18, 9), 0, 0, 360, (220, 220, 220), -1)
+        image = Image.fromarray(canvas)
+        detection = Detection((40, 48, 80, 72), confidence=0.9)
+
+        # Act
+        measured = measure_detections(
+            image, [detection], _settings(estimator="mask", padding_ratio=0.3),
+            image_path="bright.png",
+        )
+
+        # Assert
+        assert measured[0].source == CONTOUR_SOURCE
+        assert measured[0].major_px == pytest.approx(36, abs=2)
+        assert measured[0].minor_px == pytest.approx(18, abs=2)
+
+    def test_per_class_estimator_override(self):
+        # Arrange: one solid dark ellipse, two class labels
+        import cv2
+
+        canvas = np.full((120, 120, 3), 220, dtype=np.uint8)
+        cv2.ellipse(canvas, (60, 60), (18, 9), 0, 0, 360, (30, 30, 30), -1)
+        image = Image.fromarray(canvas)
+        box = (40, 48, 80, 72)
+        detections = [
+            Detection(box, confidence=0.95, class_name="spore"),
+            Detection(box, confidence=0.95, class_name="bubble"),
+        ]
+
+        # Act
+        measured = measure_detections(
+            image, detections,
+            _settings(estimator="radial_rim", estimators={"bubble": "mask"}, padding_ratio=0.3),
+            image_path="mixed.png",
+            class_names=["spore", "bubble"],
+        )
+
+        # Assert
+        assert [row.estimator for row in measured] == ["radial_rim", "mask"]
+        for row in measured:
+            assert row.source == CONTOUR_SOURCE
+            assert row.major_px == pytest.approx(36, abs=2)
+
+
 class TestReports:
     def test_null_scale_omits_micron_columns(self, tmp_path):
         # Arrange
@@ -370,6 +443,8 @@ class TestMorphologyConfig:
                     "morphology_padding_ratio: 0.1",
                     "morphology_montage_columns: 3",
                     "microns_per_pixel: null",
+                    "morphology_estimator: radial_rim",
+                    "morphology_estimators: {}",
                 ]
             )
             + "\n",
@@ -411,6 +486,8 @@ class TestMorphologyConfig:
                     "morphology_padding_ratio: 0.1",
                     "morphology_montage_columns: 3",
                     "microns_per_pixel: null",
+                    "morphology_estimator: radial_rim",
+                    "morphology_estimators: {}",
                 ]
             )
             + "\n",
@@ -439,6 +516,8 @@ class TestMorphologyConfig:
                     "morphology_padding_ratio: 0.1",
                     "morphology_montage_columns: 3",
                     "microns_per_pixel: null",
+                    "morphology_estimator: radial_rim",
+                    "morphology_estimators: {}",
                 ]
             )
             + "\n",
@@ -450,3 +529,63 @@ class TestMorphologyConfig:
         # Assert
         assert settings.analysis_square_size == 0
         assert settings.count_inside_square is False
+
+    @staticmethod
+    def _base_yaml():
+        return [
+            "data_dir: data",
+            "results_dir: results",
+            "canny_threshold1: 20",
+            "canny_threshold2: 40",
+            "analysis_square_size: 0",
+            "count_inside_square: false",
+            "morphology_confidence: 0.7",
+            "morphology_padding_ratio: 0.1",
+            "morphology_montage_columns: 3",
+            "microns_per_pixel: null",
+            "morphology_estimator: radial_rim",
+            "morphology_estimators: {}",
+        ]
+
+    def test_unknown_estimator_is_named(self, tmp_path):
+        # Arrange
+        lines = [
+            "morphology_estimator: magic" if line.startswith("morphology_estimator:") else line
+            for line in self._base_yaml()
+        ]
+        path = _yaml(tmp_path, "\n".join(lines) + "\n")
+
+        # Act
+        with pytest.raises(ConfigurationError) as caught:
+            morphology_settings(create_config_manager(path))
+
+        # Assert
+        assert "morphology_estimator" in str(caught.value)
+        assert "magic" in str(caught.value)
+
+    def test_unknown_per_class_estimator_is_named(self, tmp_path):
+        # Arrange
+        lines = self._base_yaml()
+        lines[-1] = 'morphology_estimators: {spore: magic}'
+        path = _yaml(tmp_path, "\n".join(lines) + "\n")
+
+        # Act
+        with pytest.raises(ConfigurationError) as caught:
+            morphology_settings(create_config_manager(path))
+
+        # Assert
+        assert "morphology_estimators" in str(caught.value)
+        assert "magic" in str(caught.value)
+
+    def test_null_estimator_map_means_no_overrides(self, tmp_path):
+        # Arrange
+        lines = self._base_yaml()
+        lines[-1] = "morphology_estimators: null"
+        path = _yaml(tmp_path, "\n".join(lines) + "\n")
+
+        # Act
+        settings = morphology_settings(create_config_manager(path))
+
+        # Assert
+        assert settings.estimator == "radial_rim"
+        assert settings.estimators == {}

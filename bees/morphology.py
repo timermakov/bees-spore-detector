@@ -25,6 +25,9 @@ MIN_RIM_CONTRAST = 8.0
 MIN_BOUNDARY_POINTS = 30
 MAX_RADIAL_OUTLIER_PX = 1.5
 RADIAL_ROBUST_PASSES = 3
+RADIAL_RIM_ESTIMATOR = "radial_rim"
+MASK_ESTIMATOR = "mask"
+ESTIMATOR_NAMES = (RADIAL_RIM_ESTIMATOR, MASK_ESTIMATOR)
 SUMMARY_METRICS = (
     "major_px",
     "minor_px",
@@ -76,6 +79,7 @@ DETAIL_FIELDS = (
     ("solidity", "Solidity"),
     ("angle_deg", "Угол большой оси, градусы"),
     ("source", "Источник"),
+    ("estimator", "Измеритель"),
     ("edge_support_ratio", "Поддержка краёв"),
     ("intensity_diff", "Разница яркости"),
     ("bbox_width_px", "Ширина рамки, пикс."),
@@ -100,6 +104,8 @@ class MorphologySettings:
     montage_columns: int
     microns_per_pixel: Optional[float]
     analysis_square_size: int
+    estimator: str
+    estimators: Dict[str, str]
     count_inside_square: bool = False
 
 
@@ -125,6 +131,7 @@ class SporeMeasurement:
     solidity: float
     angle_deg: float
     source: str
+    estimator: str
     edge_support_ratio: Optional[float]
     intensity_diff: Optional[float]
     bbox_width_px: Optional[float]
@@ -154,6 +161,7 @@ class SporeMeasurement:
             "solidity": self.solidity,
             "angle_deg": self.angle_deg,
             "source": self.source,
+            "estimator": self.estimator,
             "edge_support_ratio": self.edge_support_ratio,
             "intensity_diff": self.intensity_diff,
             "bbox_width_px": self.bbox_width_px,
@@ -223,14 +231,45 @@ def morphology_settings(
     square_size = config_manager.get_int_param("analysis_square_size")
     if count_inside_square is None:
         count_inside_square = config_manager.get_bool_param("count_inside_square")
+    estimator = config_manager.get_string_param("morphology_estimator")
+    if estimator not in ESTIMATOR_NAMES:
+        raise ConfigurationError(
+            f"config.yaml 'morphology_estimator' must be one of {list(ESTIMATOR_NAMES)}, got {estimator!r}"
+        )
+    estimators = _estimator_map(config_manager.get_param("morphology_estimators"))
     return MorphologySettings(
         confidence=chosen,
         padding_ratio=float(padding_ratio),
         montage_columns=int(montage_columns),
         microns_per_pixel=scale,
         analysis_square_size=square_size,
+        estimator=estimator,
+        estimators=estimators,
         count_inside_square=bool(count_inside_square) and square_size > 0,
     )
+
+
+def _estimator_map(value) -> Dict[str, str]:
+    """Per-class estimator overrides. Null means an empty map."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigurationError(
+            f"config.yaml 'morphology_estimators' must be a mapping of class to estimator, got {value!r}"
+        )
+    result = {}
+    for class_name, estimator in value.items():
+        if not isinstance(class_name, str) or not class_name.strip():
+            raise ConfigurationError(
+                f"config.yaml 'morphology_estimators' keys must be non-empty class names, got {class_name!r}"
+            )
+        if estimator not in ESTIMATOR_NAMES:
+            raise ConfigurationError(
+                f"config.yaml 'morphology_estimators' for class {class_name!r} must be one of "
+                f"{list(ESTIMATOR_NAMES)}, got {estimator!r}"
+            )
+        result[class_name] = estimator
+    return result
 
 
 def measurement_from_contour(contour: np.ndarray) -> Dict[str, float]:
@@ -312,6 +351,7 @@ def measure_detections(
                 image,
                 bbox,
                 settings,
+                settings.estimators.get(class_name, settings.estimator),
                 image_path=image_path,
                 type_name=type_name,
                 probe_name=probe_name,
@@ -337,8 +377,8 @@ def measure_opencv_contours(
     """Re-measure contours the OpenCV detector already accepted.
 
     The detector contour follows the Canny edge stroke, so the size comes from
-    the radial boundary inside the contour's box. If no boundary is found the
-    detector contour itself is recorded as a fallback row, out of summaries.
+    the configured estimator inside the contour's box. If no boundary is found
+    the detector contour itself is recorded as a fallback row, out of summaries.
     """
     width, height = image.size
     gray = np.array(image.convert("L"))
@@ -349,11 +389,13 @@ def measure_opencv_contours(
         crop, origin, clipped = _padded_crop(image, bbox, settings.padding_ratio)
         geometry = None
         source = BBOX_SOURCE
+        estimator = ""
         intensity = None
         if crop is not None:
-            found = _contour_in_crop(crop, origin, bbox, settings)
+            found = _contour_in_crop(crop, origin, bbox, settings, settings.estimator)
             if found is not None:
                 geometry, source, _support, intensity = found
+                estimator = settings.estimator
         if geometry is None:
             try:
                 geometry = measurement_from_contour(contour)
@@ -388,6 +430,7 @@ def measure_opencv_contours(
                 solidity=geometry["solidity"],
                 angle_deg=geometry["angle_deg"],
                 source=source,
+                estimator=estimator,
                 edge_support_ratio=None,
                 intensity_diff=intensity,
                 bbox_width_px=float(bounds[2]),
@@ -551,6 +594,7 @@ def _measure_box(
     image: Image.Image,
     bbox: Tuple[float, float, float, float],
     settings: MorphologySettings,
+    estimator: str,
     **identity,
 ) -> SporeMeasurement:
     width = max(0.0, bbox[2] - bbox[0])
@@ -560,10 +604,12 @@ def _measure_box(
     source = BBOX_SOURCE
     edge_support = None
     intensity = None
+    measured_by = ""
     if crop is not None:
-        found = _contour_in_crop(crop, origin, bbox, settings)
+        found = _contour_in_crop(crop, origin, bbox, settings, estimator)
         if found is not None:
             geometry, source, edge_support, intensity = found
+            measured_by = estimator
     if geometry is None:
         geometry = _bbox_ellipse(bbox)
         source = BBOX_SOURCE
@@ -580,6 +626,7 @@ def _measure_box(
         solidity=geometry["solidity"],
         angle_deg=geometry["angle_deg"],
         source=source,
+        estimator=measured_by,
         edge_support_ratio=edge_support,
         intensity_diff=intensity,
         bbox_width_px=width,
@@ -611,16 +658,19 @@ def _padded_crop(image: Image.Image, bbox, padding_ratio: float):
     return crop, (x1, y1), clipped
 
 
-def _contour_in_crop(crop: np.ndarray, origin, bbox, settings: MorphologySettings):
-    """Spore boundary from radial intensity profiles inside the crop.
+def _contour_in_crop(crop: np.ndarray, origin, bbox, settings: MorphologySettings, estimator: str):
+    """Object boundary inside the crop, found by the configured estimator.
 
-    A phase-contrast spore is a bright core inside a dark rim. The annotated
-    boundary is the middle of that dark ring — not the Canny edge of the halo
-    around it, which is what an edge-map contour follows and why the old path
-    read ~1 px (up to 7 px with a strong halo) too large. From the box center
-    rays find the darkest point of the ring and the exit back to background;
-    the boundary radius sits halfway between them. Solid dark objects have no
-    bright core, so their boundary is the mid-level exit itself.
+    `radial_rim` — phase-contrast spores (a bright core inside a dark rim):
+    rays from the box center find the darkest point of the rim and the exit
+    back to background; the boundary radius sits halfway between them. The
+    annotated boundary is the middle of that dark ring — not the Canny edge of
+    the halo around it, which is what an edge-map contour follows and why the
+    old path read ~1 px (up to 7 px with a strong halo) too large. Solid dark
+    objects have no bright core, so their boundary is the mid-level exit.
+
+    `mask` — solid dark or bright objects: mid-level threshold between the
+    center and the background, polarity chosen automatically.
 
     Returns (geometry, source, edge support, intensity difference) or None.
     """
@@ -634,14 +684,24 @@ def _contour_in_crop(crop: np.ndarray, origin, bbox, settings: MorphologySetting
         bbox[0] - origin[0], bbox[1] - origin[1],
         bbox[2] - origin[0], bbox[3] - origin[1],
     )
-    samples = _radial_boundary(blurred, center, bbox_crop)
-    if samples is None:
-        return None
-    contour = _fit_robust_ellipse(samples)
-    try:
-        geometry = measurement_from_contour(contour)
-    except (cv2.error, ValueError):
-        return None
+    if estimator == MASK_ESTIMATOR:
+        found = _mask_contour(blurred, center)
+        if found is None:
+            return None
+        contour, pixel_area = found
+        try:
+            geometry = _mask_geometry(contour, pixel_area)
+        except (cv2.error, ValueError):
+            return None
+    else:
+        samples = _radial_boundary(blurred, center, bbox_crop)
+        if samples is None:
+            return None
+        contour = _fit_robust_ellipse(samples)
+        try:
+            geometry = measurement_from_contour(contour)
+        except (cv2.error, ValueError):
+            return None
     geometry["center_x"] += origin[0]
     geometry["center_y"] += origin[1]
     return (
@@ -649,6 +709,58 @@ def _contour_in_crop(crop: np.ndarray, origin, bbox, settings: MorphologySetting
         CONTOUR_SOURCE,
         None,
         _intensity_diff(gray, np.round(contour).astype(np.int32)),
+    )
+
+
+def _mask_contour(gray: np.ndarray, center) -> Optional[Tuple[np.ndarray, int]]:
+    """Largest mid-level component containing the center, plus its pixel area.
+
+    Polarity is automatic: the mask follows the darker side when the center is
+    darker than the background and the brighter side otherwise.
+    """
+    border = np.concatenate([gray[0].ravel(), gray[-1].ravel(), gray[:, 0], gray[:, -1]])
+    background = float(np.median(border))
+    cx = min(max(0, int(round(center[0]))), gray.shape[1] - 1)
+    cy = min(max(0, int(round(center[1]))), gray.shape[0] - 1)
+    body = float(gray[max(0, cy - 1):cy + 2, max(0, cx - 1):cx + 2].mean())
+    if abs(body - background) < MIN_RIM_CONTRAST:
+        return None
+    threshold = (body + background) / 2.0
+    if body > background:
+        mask = np.where(gray > threshold, 255, 0).astype(np.uint8)
+    else:
+        mask = np.where(gray < threshold, 255, 0).astype(np.uint8)
+    contours, _hierarchy = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    best = None
+    for contour in contours:
+        if len(contour) >= 5 and cv2.contourArea(contour) > 0:
+            if cv2.pointPolygonTest(contour, (float(center[0]), float(center[1])), False) >= 0:
+                if best is None or cv2.contourArea(contour) > cv2.contourArea(best):
+                    best = contour
+    if best is None:
+        return None
+    filled = np.zeros(gray.shape[:2], dtype=np.uint8)
+    cv2.drawContours(filled, [best], -1, 255, -1)
+    return best, int(cv2.countNonZero(filled))
+
+
+def _mask_geometry(contour: np.ndarray, pixel_area: int) -> Dict[str, float]:
+    """Ellipse of a mask contour in the pixel-footprint convention.
+
+    A mask contour runs through the centers of the outermost object pixels,
+    half a pixel inside the edge on each side, so the fitted axes grow by one
+    pixel; the area is the true pixel count of the object.
+    """
+    (center_x, center_y), (axis_a, axis_b), angle = cv2.fitEllipse(contour)
+    return _geometry(
+        major=_major(axis_a, axis_b) + 1.0,
+        minor=_minor(axis_a, axis_b) + 1.0,
+        angle_deg=_major_axis_angle(axis_a, axis_b, angle),
+        center_x=float(center_x),
+        center_y=float(center_y),
+        area=float(pixel_area),
+        perimeter=float(cv2.arcLength(contour, True)),
+        hull_area=float(cv2.contourArea(cv2.convexHull(contour))),
     )
 
 

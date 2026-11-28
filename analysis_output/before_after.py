@@ -22,7 +22,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 import bees.morphology as new_morph
 
 _old_src = subprocess.run(
-    ["git", "show", "HEAD:bees/morphology.py"],
+    ["git", "show", "HEAD~1:bees/morphology.py"],
     capture_output=True, text=True, cwd=_REPO_ROOT, check=True,
 ).stdout
 _tmp = Path(tempfile.gettempdir()) / "morphology_old.py"
@@ -39,7 +39,7 @@ COMMON = dict(
     confidence=0.7, padding_ratio=0.15, montage_columns=10,
     microns_per_pixel=None, analysis_square_size=0,
 )
-settings_new = new_morph.MorphologySettings(**COMMON)
+settings_new = new_morph.MorphologySettings(estimator="radial_rim", estimators={}, **COMMON)
 settings_old = old_morph.MorphologySettings(canny_threshold1=40, canny_threshold2=120, **COMMON)
 
 SCALE = 10
