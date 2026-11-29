@@ -1,13 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  XAxis,
-  YAxis,
-} from "recharts";
+import type { Layout } from "plotly.js";
 import { Download, FlaskConical, Play, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,10 +18,17 @@ import {
   reportDownloadUrl,
   type AnalyzePayload,
 } from "@/lib/api";
-import { downloadChartPng } from "@/lib/chart-export";
 import { fmtInt, fmtP, fmtTiter } from "@/lib/format";
 import type { Probe, ProbeResult } from "@/lib/types";
 import { useApp } from "@/context/app-context";
+import {
+  Plot,
+  handleExport,
+  scientificConfig,
+  scientificLayout,
+  usePlotRef,
+  usePlotlyPalette,
+} from "@/components/charts/scientific-plot";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,12 +40,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import {
   Select,
   SelectContent,
@@ -62,10 +57,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
-
-const titerChartConfig = {
-  titer: { label: "Titer", color: "var(--chart-1)" },
-} satisfies ChartConfig;
 
 function EmptyState({
   icon: Icon,
@@ -92,9 +83,11 @@ function EmptyState({
 
 function AnalyticsPanel({ probeId }: { probeId: number }) {
   const queryClient = useQueryClient();
-  const chartRef = useRef<HTMLDivElement>(null);
+  const palette = usePlotlyPalette();
+  const plotRef = usePlotRef();
   const [percentileRule, setPercentileRule] = useState<string>("none");
   const [manuallyExcluded, setManuallyExcluded] = useState<Set<number>>(new Set());
+  const [scatterLog, setScatterLog] = useState(false);
 
   const analytics = useQuery({
     queryKey: ["sample-analytics", probeId],
@@ -132,6 +125,13 @@ function AnalyticsPanel({ probeId }: { probeId: number }) {
     excluded: excludedIds.has(row.sample_id),
     iqr: detail?.iqr_outlier_sample_ids.includes(row.sample_id) ?? false,
   }));
+
+  const meanY = useMemo(() => {
+    const kept = chartData.filter((point) => !point.excluded);
+    const source = kept.length ? kept : chartData;
+    if (!source.length) return null;
+    return source.reduce((sum, point) => sum + point.titer, 0) / source.length;
+  }, [chartData]);
 
   const toggleExclusion = (sampleId: number) => {
     setManuallyExcluded((prev) => {
@@ -237,60 +237,65 @@ function AnalyticsPanel({ probeId }: { probeId: number }) {
         <Card>
           <CardHeader>
             <CardTitle>Titer per sample</CardTitle>
-            <CardDescription>Red points are excluded from the recalculation.</CardDescription>
-            <CardAction>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  downloadChartPng(chartRef.current, `probe-${probeId}-titers.png`)
-                    .then(() => toast.success("Chart exported"))
-                    .catch((error: Error) => toast.error(error.message))
-                }
-              >
+            <CardDescription>
+              Red points are excluded from the recalculation; dashed line is the probe mean.
+            </CardDescription>
+            <CardAction className="flex items-center gap-2">
+              <Select value={scatterLog ? "log" : "linear"} onValueChange={(v) => setScatterLog(v === "log")}>
+                <SelectTrigger className="w-[110px]" aria-label="Y axis scale">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="linear">Linear</SelectItem>
+                  <SelectItem value="log">Log₁₀</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button variant="outline" size="sm" onClick={() => handleExport(plotRef, `probe-${probeId}-titers.png`)}>
                 <Download /> PNG
               </Button>
             </CardAction>
           </CardHeader>
           <CardContent>
-            <div ref={chartRef}>
-              <ChartContainer config={titerChartConfig} className="h-[220px] w-full">
-                <LineChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                  <XAxis dataKey="sample" tickLine={false} axisLine={false} tickMargin={8} />
-                  <YAxis tickLine={false} axisLine={false} width={44} tickMargin={8} />
-                  <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-                  <Line
-                    dataKey="titer"
-                    stroke="var(--color-titer)"
-                    strokeWidth={2}
-                    // Cell children do not color Line dots — custom renderer instead.
-                    dot={(dotProps: Record<string, unknown>) => {
-                      const { cx, cy, payload, key } = dotProps as {
-                        cx?: number;
-                        cy?: number;
-                        payload?: { excluded?: boolean };
-                        key?: string;
-                      };
-                      if (cx === undefined || cy === undefined) return null;
-                      return (
-                        <circle
-                          key={key}
-                          cx={cx}
-                          cy={cy}
-                          r={4}
-                          fill={payload?.excluded ? "#b42318" : "var(--color-titer)"}
-                          stroke="#fff"
-                          strokeWidth={1}
-                        />
-                      );
-                    }}
-                    activeDot={{ r: 5 }}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </ChartContainer>
-            </div>
+            <Plot
+              ref={plotRef}
+              data={[
+                {
+                  type: "scatter",
+                  mode: "lines+markers",
+                  x: chartData.map((point) => point.sample),
+                  y: chartData.map((point) => point.titer),
+                  line: { color: palette.accent, width: 2 },
+                  marker: {
+                    color: chartData.map((point) => (point.excluded ? palette.danger : palette.accent)),
+                    size: 9,
+                  },
+                  hovertemplate: "Sample: %{x}<br>Titer: %{y:.2f} M spores/ml<extra></extra>",
+                },
+              ]}
+              layout={
+                {
+                  ...scientificLayout(palette, scatterLog),
+                  shapes: [
+                    {
+                      type: "line",
+                      xref: "paper",
+                      x0: 0,
+                      x1: 1,
+                      yref: "y",
+                      y0: meanY,
+                      y1: meanY,
+                      line: { color: palette.accentMuted, width: 1.5, dash: "dash" },
+                    },
+                  ],
+                  yaxis: {
+                    ...scientificLayout(palette, scatterLog).yaxis,
+                    title: { text: "Titer, M spores/ml" },
+                  },
+                } as Partial<Layout>
+              }
+              config={scientificConfig}
+              className="h-[240px] w-full"
+            />
           </CardContent>
         </Card>
       ) : null}
