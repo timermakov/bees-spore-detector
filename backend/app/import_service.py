@@ -47,7 +47,39 @@ def _safe_extract_zip(archive_path: Path, target_dir: Path) -> None:
         zf.extractall(target_dir)
 
 
+def _normalized_hierarchy_root(extracted_root: Path) -> Path:
+    """Archives often carry one or more wrapper folders at the root
+    (e.g. Project/<type>/<probe>/<sample>/img.jpg). The expected hierarchy is
+    three levels below the root, so strip wrapper components until the image
+    directories sit exactly three levels deep. Mixed-depth trees are left
+    untouched — the preview will report them."""
+    image_dirs = {
+        path.parent
+        for path in extracted_root.rglob("*")
+        if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+    }
+    if not image_dirs:
+        return extracted_root
+
+    depths = {len(d.relative_to(extracted_root).parts) for d in image_dirs}
+    min_depth = min(depths)
+    shift = min_depth - 3
+    if shift <= 0:
+        return extracted_root
+
+    normalized: set[tuple[str, ...]] = set()
+    for image_dir in image_dirs:
+        parts = image_dir.relative_to(extracted_root).parts
+        normalized.add(parts[:shift])
+    if len(normalized) != 1:
+        return extracted_root  # several wrapper chains — do not guess
+
+    wrapper = Path(*next(iter(normalized)))
+    return extracted_root / wrapper
+
+
 def _build_hierarchy_preview(extracted_root: Path) -> tuple[dict[str, dict[str, list[str]]], list[str]]:
+    extracted_root = _normalized_hierarchy_root(extracted_root)
     preview: dict[str, dict[str, list[str]]] = {}
     errors: list[str] = []
     type_dirs = [item for item in sorted(extracted_root.iterdir()) if item.is_dir()]
@@ -138,7 +170,7 @@ def apply_import_mappings(
     batch: models.ImportBatch,
     mappings: list[dict],
 ) -> models.ImportBatch:
-    extracted_root = Path(batch.extracted_path)
+    extracted_root = _normalized_hierarchy_root(Path(batch.extracted_path))
     if not extracted_root.exists():
         raise ValueError("Extracted archive path is not available")
 
