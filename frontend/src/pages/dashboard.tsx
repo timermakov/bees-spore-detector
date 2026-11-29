@@ -256,6 +256,11 @@ export function DashboardPage() {
             </CardAction>
           </CardHeader>
           <CardContent>
+            {chartData.length === 0 ? (
+              <div className="flex h-[300px] items-center justify-center text-sm text-muted-foreground">
+                No analyses yet — run Analyze on a probe from the Probes page.
+              </div>
+            ) : (
             <div ref={chartRef}>
               <ChartContainer config={chartConfig} className="h-[300px] w-full">
               <BarChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
@@ -281,6 +286,7 @@ export function DashboardPage() {
               </BarChart>
               </ChartContainer>
             </div>
+            )}
           </CardContent>
         </Card>
       )}

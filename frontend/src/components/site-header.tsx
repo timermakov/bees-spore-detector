@@ -39,7 +39,7 @@ function ProjectSwitcher() {
 
   return (
     <Select
-      value={projectId === null ? undefined : String(projectId)}
+      value={projectId === null ? "" : String(projectId)}
       onValueChange={(value) => setProjectId(Number(value))}
     >
       <SelectTrigger className="w-[220px]" aria-label="Active project">

@@ -11,6 +11,7 @@ import { ProbesPage } from "./pages/probes";
 import { ImportPage } from "./pages/import-page";
 import { DataPage } from "./pages/data";
 import { Toaster } from "./components/ui/sonner";
+import { TooltipProvider } from "./components/ui/tooltip";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -27,17 +28,19 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
         <AppProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route element={<AppLayout />}>
-                <Route index element={<DashboardPage />} />
-                <Route path="/probes" element={<ProbesPage />} />
-                <Route path="/import" element={<ImportPage />} />
-                <Route path="/data" element={<DataPage />} />
-              </Route>
-            </Routes>
-          </BrowserRouter>
-          <Toaster />
+          <TooltipProvider delayDuration={200}>
+            <BrowserRouter>
+              <Routes>
+                <Route element={<AppLayout />}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="/probes" element={<ProbesPage />} />
+                  <Route path="/import" element={<ImportPage />} />
+                  <Route path="/data" element={<DataPage />} />
+                </Route>
+              </Routes>
+            </BrowserRouter>
+            <Toaster />
+          </TooltipProvider>
         </AppProvider>
       </ThemeProvider>
     </QueryClientProvider>
