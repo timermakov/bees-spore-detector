@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 import {
   createProject,
@@ -100,7 +101,7 @@ function ProjectsTab() {
         <CardDescription>Every probe, sample and import belongs to a project.</CardDescription>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <button type="button" className={buttonVariants({ size: "sm" })}>
+            <button type="button" className={cn(buttonVariants({ size: "sm" }), "w-fit self-start")}>
               <Plus /> New project
             </button>
           </DialogTrigger>

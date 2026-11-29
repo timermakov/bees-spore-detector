@@ -46,7 +46,7 @@ import {
 
 const chartConfig = {
   mean: { label: "Mean titer", color: "var(--chart-1)" },
-  control: { label: "Control", color: "var(--muted-foreground)" },
+  control: { label: "Control", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
 type ChartRow = {
@@ -277,7 +277,7 @@ export function DashboardPage() {
                   cursor={false}
                   content={<ChartTooltipContent hideLabel indicator="line" />}
                 />
-                <Bar dataKey="mean" radius={4}>
+                <Bar dataKey="mean" radius={4} maxBarSize={80} isAnimationActive={false}>
                   {chartData.map((row) => (
                     <Cell key={row.name} fill={row.is_control ? "var(--color-control)" : "var(--color-mean)"} />
                   ))}

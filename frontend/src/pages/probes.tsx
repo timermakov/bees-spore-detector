@@ -3,10 +3,8 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CartesianGrid,
-  Cell,
   Line,
   LineChart,
-  ReferenceLine,
   XAxis,
   YAxis,
 } from "recharts";
@@ -262,11 +260,34 @@ function AnalyticsPanel({ probeId }: { probeId: number }) {
                   <XAxis dataKey="sample" tickLine={false} axisLine={false} tickMargin={8} />
                   <YAxis tickLine={false} axisLine={false} width={44} tickMargin={8} />
                   <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-                  <Line dataKey="titer" stroke="var(--color-titer)" dot={{ r: 4 }}>
-                    {chartData.map((point) => (
-                      <Cell key={point.sample} fill={point.excluded ? "#b42318" : "var(--color-titer)"} />
-                    ))}
-                  </Line>
+                  <Line
+                    dataKey="titer"
+                    stroke="var(--color-titer)"
+                    strokeWidth={2}
+                    // Cell children do not color Line dots — custom renderer instead.
+                    dot={(dotProps: Record<string, unknown>) => {
+                      const { cx, cy, payload, key } = dotProps as {
+                        cx?: number;
+                        cy?: number;
+                        payload?: { excluded?: boolean };
+                        key?: string;
+                      };
+                      if (cx === undefined || cy === undefined) return null;
+                      return (
+                        <circle
+                          key={key}
+                          cx={cx}
+                          cy={cy}
+                          r={4}
+                          fill={payload?.excluded ? "#b42318" : "var(--color-titer)"}
+                          stroke="#fff"
+                          strokeWidth={1}
+                        />
+                      );
+                    }}
+                    activeDot={{ r: 5 }}
+                    isAnimationActive={false}
+                  />
                 </LineChart>
               </ChartContainer>
             </div>

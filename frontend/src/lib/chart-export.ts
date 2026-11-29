@@ -1,4 +1,35 @@
-/** Serialize the first <svg> inside a chart container to a PNG download. */
+/**
+ * Serialize the first <svg> inside a chart container to a PNG download.
+ *
+ * Recharts paints through CSS custom properties and utility classes, which do
+ * not resolve inside a standalone SVG blob. Every element therefore gets its
+ * computed fill/stroke/font copied as explicit attributes before serialization.
+ */
+function inlineComputedStyles(svg: SVGSVGElement): SVGSVGElement {
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  const source = [svg, ...svg.querySelectorAll("*")];
+  const target = [clone, ...clone.querySelectorAll("*")];
+
+  source.forEach((node, index) => {
+    const el = target[index];
+    if (!(el instanceof SVGElement)) return;
+    const style = window.getComputedStyle(node);
+    for (const prop of ["fill", "stroke", "font-size", "font-family", "font-weight"]) {
+      const value = style.getPropertyValue(prop);
+      if (value && value !== "none" && value !== "normal") {
+        el.setAttribute(prop, value);
+      }
+    }
+    // Dashes come from CSS classes too (grid lines).
+    const dash = style.getPropertyValue("stroke-dasharray");
+    if (dash && dash !== "none") {
+      el.setAttribute("stroke-dasharray", dash);
+    }
+  });
+
+  return clone;
+}
+
 export async function downloadChartPng(
   container: HTMLElement | null,
   filename: string,
@@ -13,7 +44,12 @@ export async function downloadChartPng(
   const width = Math.max(rect.width, 10);
   const height = Math.max(rect.height, 10);
 
-  const serialized = new XMLSerializer().serializeToString(svg);
+  const prepared = inlineComputedStyles(svg);
+  prepared.setAttribute("width", String(width));
+  prepared.setAttribute("height", String(height));
+  prepared.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+
+  const serialized = new XMLSerializer().serializeToString(prepared);
   const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
 
