@@ -176,9 +176,13 @@ export function DashboardPage() {
     () => samples.data?.filter((s) => probeIds.has(s.probe_id)) ?? [],
     [samples.data, probeIds],
   );
+  const projectSampleIds = useMemo(
+    () => new Set(projectSamples.map((s) => s.id)),
+    [projectSamples],
+  );
   const projectImages = useMemo(
-    () => images.data?.filter((img) => probeIds.has(img.sample_id)) ?? [],
-    [images.data, probeIds],
+    () => images.data?.filter((img) => projectSampleIds.has(img.sample_id)) ?? [],
+    [images.data, projectSampleIds],
   );
   const projectResults = useMemo(
     () => results.data?.filter((r) => probeIds.has(r.probe_id)) ?? [],
@@ -196,7 +200,10 @@ export function DashboardPage() {
 
   const speciesName = (id: number) => species.data?.find((s) => s.id === id)?.name ?? "—";
 
-  const probeLabel = (probe: Probe) => probe.short_name || probe.name || `#${probe.id}`;
+  // Probe names are unique within a project; the imported short_name is per-type
+  // and repeats across probes of the same species group.
+  const probeLabel = (probe: Probe) =>
+    probe.name?.trim() || probe.short_name || `#${probe.id}`;
 
   type ChartRow = {
     name: string;
