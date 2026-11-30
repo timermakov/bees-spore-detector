@@ -108,6 +108,12 @@ class Probe(Base):
         cascade="all, delete-orphan",
     )
 
+    @property
+    def label(self) -> str:
+        """Display name: the unique probe name wins over the type short_name."""
+        name = (self.name or "").strip()
+        return name or self.short_name or f"#{self.id}"
+
     __table_args__ = (UniqueConstraint("project_id", "name", name="uq_probe_project_name"),)
 
 

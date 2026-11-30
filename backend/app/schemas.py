@@ -87,6 +87,7 @@ class ProbeUpdate(BaseModel):
 
 class ProbeRead(ProbeBase):
     id: int
+    label: str
     created_at: datetime
 
     class Config:

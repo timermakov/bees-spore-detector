@@ -13,6 +13,7 @@ export type Project = { id: number; user_id: number; name: string; description?:
 
 export type Probe = {
   id: number;
+  label: string;
   project_id: number;
   species_id: number;
   name: string;

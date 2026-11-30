@@ -1,13 +1,12 @@
 import type { Probe } from "./types";
 
 /**
- * Display label of a probe. Probe `name` is unique within a project
- * (control, DcH, PTP3+CS…); the imported `short_name` marks the species group
- * and repeats across all probes of that type — so the name wins.
+ * Display label of a probe. The API provides `label` (unique name wins over
+ * the type short_name); the fallbacks cover older cached payloads only.
  */
 export function probeLabel(probe: Probe | undefined | null): string {
   if (!probe) return "—";
-  return probe.name?.trim() || probe.short_name || `#${probe.id}`;
+  return probe.label || probe.name?.trim() || probe.short_name || `#${probe.id}`;
 }
 
 /** Round for a glance; keep precision for tooltips and exports. */

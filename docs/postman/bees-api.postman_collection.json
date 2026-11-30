@@ -1,0 +1,1167 @@
+{
+  "info": {
+    "name": "Bee BioData Platform API",
+    "description": "Generated from the FastAPI OpenAPI schema. Set the {{baseUrl}} variable to your backend origin.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Images",
+      "item": [
+        {
+          "name": "List Images",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "images"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Image",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/images/:image_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "images",
+                ":image_id"
+              ],
+              "query": [
+                {
+                  "key": "image_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "image_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Import wizard",
+      "item": [
+        {
+          "name": "Upload Archive Preview",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/imports/archives",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "imports",
+                "archives"
+              ],
+              "query": [
+                {
+                  "key": "project_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "archive",
+                  "value": "string",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Import Batch",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/imports/archives/:batch_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "imports",
+                "archives",
+                ":batch_id"
+              ],
+              "query": [
+                {
+                  "key": "batch_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "batch_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Apply Import Archive",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/imports/archives/:batch_id/apply",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "imports",
+                "archives",
+                ":batch_id",
+                "apply"
+              ],
+              "query": [
+                {
+                  "key": "batch_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mappings\": [\n    {\n      \"type_name\": \"string\",\n      \"species_id\": 0,\n      \"short_name\": \"string\",\n      \"control_probe_name\": \"string\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Model-Weights",
+      "item": [
+        {
+          "name": "List Model Weights",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/model-weights",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "model-weights"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create Model Weight",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/model-weights",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "model-weights"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": \"string\",\n  \"species_id\": \"string\",\n  \"name\": \"string\",\n  \"group_slug\": \"string\",\n  \"path\": \"string\",\n  \"is_active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Model Weight",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/model-weights/:weight_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "model-weights",
+                ":weight_id"
+              ],
+              "query": [
+                {
+                  "key": "weight_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "weight_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Probe-Results",
+      "item": [
+        {
+          "name": "List Probe Results",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probe-results",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probe-results"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Upsert Probe Result",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probe-results",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probe-results"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"probe_id\": 0,\n  \"mean_titer\": 0,\n  \"std_titer\": 0,\n  \"n_measurements\": 0,\n  \"p_value\": \"string\",\n  \"method\": \"string\",\n  \"percentile_rule\": \"string\",\n  \"std_titer_before_filter\": \"string\",\n  \"std_delta_ratio\": \"string\",\n  \"outlier_summary\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Probes",
+      "item": [
+        {
+          "name": "List Probes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create Probe",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": 0,\n  \"species_id\": 0,\n  \"name\": \"string\",\n  \"treatment_type\": \"string\",\n  \"short_name\": \"string\",\n  \"is_control\": false,\n  \"notes\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Probe",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes/:probe_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes",
+                ":probe_id"
+              ],
+              "query": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"project_id\": \"string\",\n  \"species_id\": \"string\",\n  \"name\": \"string\",\n  \"treatment_type\": \"string\",\n  \"short_name\": \"string\",\n  \"is_control\": \"string\",\n  \"notes\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Probe",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes/:probe_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes",
+                ":probe_id"
+              ],
+              "query": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Analyze Probe",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes/:probe_id/analyze",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes",
+                ":probe_id",
+                "analyze"
+              ],
+              "query": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "mode",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "\"string\"",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Download Probe Report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes/:probe_id/reports/download",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes",
+                ":probe_id",
+                "reports",
+                "download"
+              ],
+              "query": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Resolved Weight",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes/:probe_id/resolved-weight",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes",
+                ":probe_id",
+                "resolved-weight"
+              ],
+              "query": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "explicit_path",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                },
+                {
+                  "key": "explicit_path",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Probe Sample Analytics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/probes/:probe_id/sample-analytics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "probes",
+                ":probe_id",
+                "sample-analytics"
+              ],
+              "query": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "probe_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Projects",
+      "item": [
+        {
+          "name": "List Projects",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "projects"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create Project",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "projects"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": 0,\n  \"name\": \"string\",\n  \"description\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Project",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:project_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "projects",
+                ":project_id"
+              ],
+              "query": [
+                {
+                  "key": "project_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"string\",\n  \"name\": \"string\",\n  \"description\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Project",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:project_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "projects",
+                ":project_id"
+              ],
+              "query": [
+                {
+                  "key": "project_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "project_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Samples",
+      "item": [
+        {
+          "name": "List Samples",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/samples",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "samples"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create Sample",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/samples",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "samples"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"probe_id\": 0,\n  \"replicate_label\": \"string\",\n  \"collected_at\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Sample",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/samples/:sample_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "samples",
+                ":sample_id"
+              ],
+              "query": [
+                {
+                  "key": "sample_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"probe_id\": \"string\",\n  \"replicate_label\": \"string\",\n  \"collected_at\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Sample",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/samples/:sample_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "samples",
+                ":sample_id"
+              ],
+              "query": [
+                {
+                  "key": "sample_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "sample_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Images",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/samples/:sample_id/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "samples",
+                ":sample_id",
+                "images"
+              ],
+              "query": [
+                {
+                  "key": "sample_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Species",
+      "item": [
+        {
+          "name": "List Species",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/species",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "species"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create Species",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/species",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "species"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"string\",\n  \"latin_name\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Species",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/species/:species_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "species",
+                ":species_id"
+              ],
+              "query": [
+                {
+                  "key": "species_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"string\",\n  \"latin_name\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Species",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/species/:species_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "species",
+                ":species_id"
+              ],
+              "query": [
+                {
+                  "key": "species_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "species_id",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Species-Aliases",
+      "item": [
+        {
+          "name": "List Species Aliases",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/species-aliases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "species-aliases"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create Species Alias",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/species-aliases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "species-aliases"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"species_id\": 0,\n  \"alias\": \"string\",\n  \"is_common_abbreviation\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "List Users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "users"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Create User",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "",
+                "users"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"string\",\n  \"full_name\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

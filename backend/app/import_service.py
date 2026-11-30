@@ -241,7 +241,9 @@ def apply_import_mappings(
                     species_id=species.id,
                     name=probe_name,
                     treatment_type="control" if probe_is_control else "treatment",
-                    short_name=short_name,
+                    # Per-probe short name: the raw short_name marks the whole
+                    # type and would repeat across probes of the same species.
+                    short_name=f"{short_name}-{probe_name}",
                     is_control=probe_is_control,
                     notes=f"Imported from archive batch {batch.id}",
                 )
