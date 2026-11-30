@@ -13,7 +13,7 @@ import {
   listSamples,
   listSpecies,
 } from "@/lib/api";
-import { fmtInt, fmtP, fmtTiter, probeLabel } from "@/lib/format";
+import { fmtInt, fmtP, fmtTiter, P_TONE_CLASS, probeLabel, pValueTone } from "@/lib/format";
 import type { Probe } from "@/lib/types";
 import { useApp } from "@/context/app-context";
 import {
@@ -491,7 +491,7 @@ export function DashboardPage() {
                           <TableCell className="text-right tabular-nums">
                             {fmtInt(result.n_measurements)}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">
+                          <TableCell className={`text-right tabular-nums ${P_TONE_CLASS[pValueTone(result.p_value)]}`}>
                             {fmtP(result.p_value)}
                           </TableCell>
                           <TableCell>

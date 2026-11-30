@@ -18,7 +18,7 @@ import {
   reportDownloadUrl,
   type AnalyzePayload,
 } from "@/lib/api";
-import { fmtInt, fmtP, fmtTiter, probeLabel } from "@/lib/format";
+import { fmtInt, fmtP, fmtTiter, P_TONE_CLASS, probeLabel, pValueTone } from "@/lib/format";
 import type { Probe, ProbeResult } from "@/lib/types";
 import { useApp } from "@/context/app-context";
 import {
@@ -419,7 +419,7 @@ export function ProbesPage() {
                         <TableCell className="text-right tabular-nums">
                           {result ? fmtTiter(result.mean_titer) : "—"}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className={`text-right tabular-nums ${result ? P_TONE_CLASS[pValueTone(result.p_value)] : "text-muted-foreground"}`}>
                           {result ? fmtP(result.p_value) : "—"}
                         </TableCell>
                         <TableCell className="text-right">
