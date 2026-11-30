@@ -376,6 +376,7 @@ export function ProbesPage() {
                   <TableRow>
                     <TableHead>Species</TableHead>
                     <TableHead>Probe</TableHead>
+                    <TableHead>Alias</TableHead>
                     <TableHead>Type</TableHead>
                     <TableHead className="text-right">Samples</TableHead>
                     <TableHead className="text-right">Photos</TableHead>
@@ -398,6 +399,9 @@ export function ProbesPage() {
                         </TableCell>
                         <TableCell className="font-medium">
                           {probeLabel(probe)}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {probe.short_name ?? "—"}
                         </TableCell>
                         <TableCell>
                           {probe.is_control ? (
