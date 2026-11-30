@@ -18,7 +18,7 @@ import {
   reportDownloadUrl,
   type AnalyzePayload,
 } from "@/lib/api";
-import { fmtInt, fmtP, fmtTiter } from "@/lib/format";
+import { fmtInt, fmtP, fmtTiter, probeLabel } from "@/lib/format";
 import type { Probe, ProbeResult } from "@/lib/types";
 import { useApp } from "@/context/app-context";
 import {
@@ -397,7 +397,7 @@ export function ProbesPage() {
                           {species.data?.find((s) => s.id === probe.species_id)?.name ?? "—"}
                         </TableCell>
                         <TableCell className="font-medium">
-                          {probe.short_name || probe.name || `#${probe.id}`}
+                          {probeLabel(probe)}
                         </TableCell>
                         <TableCell>
                           {probe.is_control ? (
@@ -435,7 +435,7 @@ export function ProbesPage() {
                               </a>
                             </Button>
                             <ConfirmDelete
-                              entityLabel={`probe ${probe.short_name || probe.name || `#${probe.id}`}`}
+                              entityLabel={`probe ${probeLabel(probe)}`}
                               onConfirm={() => {
                                 deleteResource(`/probes/${probe.id}`)
                                   .then(() => {

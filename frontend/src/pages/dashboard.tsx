@@ -13,7 +13,7 @@ import {
   listSamples,
   listSpecies,
 } from "@/lib/api";
-import { fmtInt, fmtP, fmtTiter } from "@/lib/format";
+import { fmtInt, fmtP, fmtTiter, probeLabel } from "@/lib/format";
 import type { Probe } from "@/lib/types";
 import { useApp } from "@/context/app-context";
 import {
@@ -199,11 +199,6 @@ export function DashboardPage() {
   const analyticsLoaded = analyticsQueries.every((q) => !q.isLoading);
 
   const speciesName = (id: number) => species.data?.find((s) => s.id === id)?.name ?? "—";
-
-  // Probe names are unique within a project; the imported short_name is per-type
-  // and repeats across probes of the same species group.
-  const probeLabel = (probe: Probe) =>
-    probe.name?.trim() || probe.short_name || `#${probe.id}`;
 
   type ChartRow = {
     name: string;
